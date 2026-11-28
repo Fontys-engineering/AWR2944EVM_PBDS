@@ -65,6 +65,10 @@ The original commentblock from the main code will be included at the bottom of t
 /* Demo tasks should have priority higher than enet/lwip tasks */
 
 #ifdef ENET_STREAM
+#include "enet/adcbuf_enet.h"
+#include "enet/enet_stream_mode.h"
+#include "enet/plasma_enet_test.h"
+#define MMWDEMO_STREAM_LVDS_ENABLED() AppTcp_isLvdsEnabled()
 #define MMWDEMO_UART_EXPORT_TASK_PRIORITY         8
 #define MMWDEMO_DPC_OBJDET_DPM_TASK_PRIORITY      9
 #define MMWDEMO_MMWAVE_CTRL_TASK_PRIORITY         10
@@ -74,6 +78,10 @@ The original commentblock from the main code will be included at the bottom of t
 #define MMWDEMO_UART_EXPORT_TASK_PRIORITY         4
 #define MMWDEMO_DPC_OBJDET_DPM_TASK_PRIORITY      5
 #define MMWDEMO_MMWAVE_CTRL_TASK_PRIORITY         6
+#endif
+
+#ifndef ENET_STREAM
+#define MMWDEMO_STREAM_LVDS_ENABLED() (true)
 #endif
 
 #if (MMWDEMO_CLI_TASK_PRIORITY >= MMWDEMO_DPC_OBJDET_DPM_TASK_PRIORITY)
@@ -851,18 +859,26 @@ static void MmwDemo_transmitProcessedOutput
     }
 
     #ifdef ENET_STREAM
-    if (gMmwMssMCB.enetCfg.streamEnable)
+    if (gMmwMssMCB.enetCfg.streamEnable && AppTcp_isEthernetEnabled() &&
+        AppTcp_getStreamMode() != ENET_STREAM_MODE_ADCBUF)
     {
-        /* A busy or undersized Ethernet buffer must not interrupt the
-         * remaining UART TLVs for this frame. */
-        if ((gEnetStreamObjData.ready == 0U) &&
-            (result->numObjOut <= sizeof(gEnetStreamObjData.objData) /
-                                  sizeof(DPIF_PointCloudCartesian)))
+        gEnetStats.produced++;
+        if (result->numObjOut > sizeof(gEnetStreamObjData.objData) /
+                                sizeof(DPIF_PointCloudCartesian))
+            gEnetStats.droppedSize++;
+        else if (gEnetStreamObjData.ready != 0U)
+            gEnetStats.droppedBusy++;
+        else
         {
             gEnetStreamObjData.numObj = result->numObjOut;
             gEnetStreamObjData.dummy = 0x2U;
-            memcpy((void *)gEnetStreamObjData.objData, (void *)objOut,
-                   sizeof(DPIF_PointCloudCartesian) * result->numObjOut);
+            if (result->numObjOut != 0U)
+                memcpy(gEnetStreamObjData.objData, objOut,
+                       sizeof(DPIF_PointCloudCartesian) * result->numObjOut);
+            PlasmaEnet_prepareTestRecord(stats->frameStartIntCounter,
+                result->subFrameIdx,
+                gMmwMssMCB.objDetCommonCfg.preStartCommonCfg.numSubFrames);
+            gEnetStats.queued++;
             gEnetStreamObjData.ready = 1U;
             SemaphoreP_post(&objDataSemaphoreHandle);
         }
@@ -1663,7 +1679,8 @@ static void MmwDemo_dataPathStart (void)
 #ifdef LVDS_STREAM
     /* Configure HW LVDS stream for the first sub-frame that will start upon
      * start of frame */
-    if (gMmwMssMCB.subFrameCfg[0].lvdsStreamCfg.dataFmt != MMW_DEMO_LVDS_STREAM_CFG_DATAFMT_DISABLED)
+    if (MMWDEMO_STREAM_LVDS_ENABLED() &&
+        gMmwMssMCB.subFrameCfg[0].lvdsStreamCfg.dataFmt != MMW_DEMO_LVDS_STREAM_CFG_DATAFMT_DISABLED)
     {
         MmwDemo_configLVDSHwData(0);
     }
@@ -2339,6 +2356,9 @@ static void MmwDPC_chirpAvailISR(void* arg)
 
         ptr_rss_ctrl_regs->ADCBUFCFG1_EXTD =  delay + MMWDEMO_DITHERING_MINDELAY;
     }
+#ifdef ENET_STREAM
+    AdcEnet_captureChirp();
+#endif
 }
 
 /* Workaround for Errata ANA#46: Spurs caused due to data transfer activity */
@@ -2352,7 +2372,12 @@ static int32_t MmwDemo_registerChirpStartInterrupt(void)
     HwiP_Params_init(&hwiPrms);
     hwiPrms.intNum = CSL_MSS_INTR_RSS_ADC_CAPTURE_COMPLETE_DITH;
     hwiPrms.callback = &MmwDPC_chirpAvailISR;
+#ifdef ENET_STREAM
+    /* The raw capture path posts a FreeRTOS semaphore from this ISR. */
+    hwiPrms.priority = configMAX_API_CALL_INTERRUPT_PRIORITY;
+#else
     hwiPrms.priority = 2;
+#endif
     status = HwiP_construct(&gMmwMssMCB.adcDataDithDelayCfg.chirpAvailHwiObject, &hwiPrms);
     if (SystemP_SUCCESS != status)
     {
@@ -2443,7 +2468,8 @@ void MmwDemo_handleObjectDetResult(void)
     currSubFrameStats->outputStats.interFrameProcessingMargin = currSubFrameStats->outputStats.interFrameProcessingMargin -
                                                          (currSubFrameStats->pendingConfigProcTime + currSubFrameStats->subFramePreparationTime);
 #ifdef LVDS_STREAM
-    if (gMmwMssMCB.subFrameCfg[currSubFrameIdx].lvdsStreamCfg.dataFmt !=
+    if (MMWDEMO_STREAM_LVDS_ENABLED() &&
+        gMmwMssMCB.subFrameCfg[currSubFrameIdx].lvdsStreamCfg.dataFmt !=
              MMW_DEMO_LVDS_STREAM_CFG_DATAFMT_DISABLED)
     {
         /* check Edma errors (which are considered fatal) for the current sub-frame's
@@ -2519,7 +2545,8 @@ void MmwDemo_handleObjectDetResult(void)
 
 #ifdef LVDS_STREAM
         /* Configure HW LVDS stream for this subframe? */
-        if(nextSubFrameCfg->lvdsStreamCfg.dataFmt != MMW_DEMO_LVDS_STREAM_CFG_DATAFMT_DISABLED)
+        if(MMWDEMO_STREAM_LVDS_ENABLED() &&
+           nextSubFrameCfg->lvdsStreamCfg.dataFmt != MMW_DEMO_LVDS_STREAM_CFG_DATAFMT_DISABLED)
         {
             /* check Edma errors (which are considered fatal) for any previous session, even
              * though we have checked for a previous s/w session, if s/w session weren't
@@ -2553,7 +2580,8 @@ void MmwDemo_handleObjectDetResult(void)
 
 #ifdef LVDS_STREAM
         /* Configure HW LVDS stream for this subframe? */
-        if(nextSubFrameCfg->lvdsStreamCfg.dataFmt != MMW_DEMO_LVDS_STREAM_CFG_DATAFMT_DISABLED)
+        if(MMWDEMO_STREAM_LVDS_ENABLED() &&
+           nextSubFrameCfg->lvdsStreamCfg.dataFmt != MMW_DEMO_LVDS_STREAM_CFG_DATAFMT_DISABLED)
         {
             /* check Edma errors (which are considered fatal) for any previous session, even
              * though we have checked for a previous s/w session, if s/w session weren't
@@ -3032,6 +3060,30 @@ int32_t MmwDemo_startSensor(void)
     int32_t     errCode;
     MMWave_CalibrationCfg   calibrationCfg;
 
+#ifdef ENET_STREAM
+    const bool rawAdc = AppTcp_isEthernetEnabled() &&
+                        AppTcp_getStreamMode() == ENET_STREAM_MODE_ADCBUF;
+    if (rawAdc)
+    {
+        const MmwDemo_SubFrameCfg *cfg = &gMmwMssMCB.subFrameCfg[0];
+        if (!gMmwMssMCB.enetCfg.streamEnable ||
+            gMmwMssMCB.objDetCommonCfg.preStartCommonCfg.numSubFrames != 1U ||
+            cfg->adcBufCfg.adcFmt != 1U || cfg->adcBufCfg.chInterleave != 1U ||
+            cfg->numChirpsPerChirpEvent != 1U)
+        {
+            test_print("Error: ADC Ethernet requires enetStreamCfg enabled, one subframe, and adcbufCfg -1 1 <iqSwap> 1 1\n");
+            return -1;
+        }
+        if (!AdcEnet_arm(gMmwMssMCB.adcBufHandle, cfg->numAdcSamples,
+                         (uint8_t)gMmwMssMCB.cfg.openCfg.chCfg.rxChannelEn,
+                         cfg->numChirpsPerSubFrame))
+        {
+            test_print("Error: ADC Ethernet could not arm capture. Check the RX mask, even sample count, and 8960-byte chirp limit\n");
+            return -1;
+        }
+    }
+#endif
+
     /*****************************************************************************
      * Data path :: start data path first - this will pend for DPC to ack
      *****************************************************************************/
@@ -3053,6 +3105,14 @@ int32_t MmwDemo_startSensor(void)
 
     test_print("Starting Sensor (issuing MMWave_start)\n");
 
+#ifdef ENET_STREAM
+    if (rawAdc && !gMmwMssMCB.adcDataDithDelayCfg.isDitherEn)
+    {
+        HwiP_clearInt(CSL_MSS_INTR_RSS_ADC_CAPTURE_COMPLETE_DITH);
+        HwiP_enableInt(CSL_MSS_INTR_RSS_ADC_CAPTURE_COMPLETE_DITH);
+    }
+#endif
+
     /* Start the mmWave module: The configuration has been applied successfully. */
     if (MMWave_start(gMmwMssMCB.ctrlHandle, &calibrationCfg, &errCode) < 0)
     {
@@ -3063,6 +3123,14 @@ int32_t MmwDemo_startSensor(void)
         /* Error/Warning: Unable to start the mmWave module */
         MMWave_decodeError (errCode, &errorLevel, &mmWaveErrorCode, &subsysErrorCode);
         test_print ("Error: mmWave Start failed [mmWave Error: %d Subsys: %d]\n", mmWaveErrorCode, subsysErrorCode);
+#ifdef ENET_STREAM
+        if (rawAdc)
+        {
+            AdcEnet_disarm();
+            if (!gMmwMssMCB.adcDataDithDelayCfg.isDitherEn)
+                HwiP_disableInt(CSL_MSS_INTR_RSS_ADC_CAPTURE_COMPLETE_DITH);
+        }
+#endif
         /* datapath has already been moved to start state; so either we initiate a cleanup of start sequence or
            assert here and re-start from the beginning. For now, choosing the latter path */
         MmwDemo_debugAssert(0);
@@ -3107,6 +3175,15 @@ void MmwDemo_stopSensor(void)
     /* Wait until DPM_stop is completed */
     SemaphoreP_pend(&gMmwMssMCB.DPMstopSemHandle, SystemP_WAIT_FOREVER);
 
+#ifdef ENET_STREAM
+    if (AppTcp_getStreamMode() == ENET_STREAM_MODE_ADCBUF)
+    {
+        AdcEnet_disarm();
+        if (!gMmwMssMCB.adcDataDithDelayCfg.isDitherEn)
+            HwiP_disableInt(CSL_MSS_INTR_RSS_ADC_CAPTURE_COMPLETE_DITH);
+    }
+#endif
+
 #ifdef LVDS_STREAM
     /* Delete any active streaming session */
     if(gMmwMssMCB.lvdsStream.hwSessionHandle != NULL)
@@ -3125,7 +3202,8 @@ void MmwDemo_stopSensor(void)
          */
         if ((gMmwMssMCB.objDetCommonCfg.preStartCommonCfg.numSubFrames == 1) ||
             ((gMmwMssMCB.objDetCommonCfg.preStartCommonCfg.numSubFrames > 1) &&
-             (gMmwMssMCB.subFrameCfg[0].lvdsStreamCfg.dataFmt != MMW_DEMO_LVDS_STREAM_CFG_DATAFMT_DISABLED))
+             (MMWDEMO_STREAM_LVDS_ENABLED() &&
+              gMmwMssMCB.subFrameCfg[0].lvdsStreamCfg.dataFmt != MMW_DEMO_LVDS_STREAM_CFG_DATAFMT_DISABLED))
            )
         {
             if (CBUFF_deactivateSession(gMmwMssMCB.lvdsStream.hwSessionHandle, &errCode) < 0)

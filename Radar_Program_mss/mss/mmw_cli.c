@@ -76,6 +76,7 @@ typedef struct Element_t {
 /* CUSTOM PLASMA INCLUDES */
 #include <plasma/plasma_cli.h>
 #ifdef ENET_STREAM
+#include "../enet/adcbuf_enet.h"
 #include "../enet/enet_stream_mode.h"
 #endif
 
@@ -123,6 +124,7 @@ static int32_t MmwDemo_CLIADCDataDitherCfg(int32_t argc, char *argv[]);
 static int32_t MmwDemo_CLIQueryLocalIp(int32_t argc, char *argv[]);
 static int32_t MmwDemo_CLIEnetCfg(int32_t argc, char *argv[]);
 static int32_t MmwDemo_CLIEnetTestMode(int32_t argc, char *argv[]);
+static int32_t MmwDemo_CLIStreamPath(int32_t argc, char *argv[]);
 #endif
 
 /**************************************************************************
@@ -1862,26 +1864,76 @@ static int32_t MmwDemo_CLIEnetCfg(int32_t argc, char *argv[]) {
   return 0;
 }
 
-/* Select the payload sent on the next Ethernet handoff. No sensor restart is
- * needed; the TCP sender reads the mode once for each queued radar result. */
+static int32_t MmwDemo_CLIEnetStats(int32_t argc, char *argv[]) {
+  (void)argv;
+  if (argc != 1) { CLI_write("Usage: enetStats\n"); return -1; }
+  EnetStreamStats s;
+  AppTcp_getStats(&s);
+  CLI_write("produced=%u queued=%u acceptedByLwip=%u skippedEmpty=%u\n",
+    (unsigned)s.produced, (unsigned)s.queued, (unsigned)s.sent,
+    (unsigned)s.skippedEmpty);
+  CLI_write("droppedProducer=%u busy=%u size=%u sendFailed=%u totalDropped=%u\n",
+    (unsigned)(s.droppedBusy+s.droppedSize), (unsigned)s.droppedBusy,
+    (unsigned)s.droppedSize, (unsigned)s.sendFailed,
+    (unsigned)(s.droppedBusy+s.droppedSize+s.sendFailed));
+  CLI_write("backpressureDrops=%u partialWrites=%u connectFailed=%u\n",
+    (unsigned)s.backpressureDrops, (unsigned)s.partialWrites,
+    (unsigned)s.connectFailed);
+  AdcEnet_Stats adc;
+  AdcEnet_getStats(&adc);
+  CLI_write("adcCaptured=%u adcQueued=%u adcAcceptedByLwip=%u adcRingFull=%u\n",
+    (unsigned)adc.captured, (unsigned)adc.queued, (unsigned)adc.accepted,
+    (unsigned)adc.ringFull);
+  CLI_write("adcMissingIrqs=%u adcUnexpectedIrqs=%u adcWrites=%u adcWriteFailed=%u adcDiscarded=%u\n",
+    (unsigned)adc.missingIrqs, (unsigned)adc.unexpectedIrqs,
+    (unsigned)adc.writes, (unsigned)adc.writeFailed, (unsigned)adc.discarded);
+  return 0;
+}
+
 static int32_t MmwDemo_CLIEnetTestMode(int32_t argc, char *argv[]) {
+  static const char *const modeNames[] = {"Cartesian", "diagnostic header", "raw ADCBUF"};
+  const uint8_t current = AppTcp_getStreamMode();
   uint8_t mode;
 
   if (argc == 1) {
-    mode = AppTcp_getStreamMode();
-  } else if ((argc == 2) && (strcmp(argv[1], "0") == 0)) {
-    mode = ENET_STREAM_MODE_CARTESIAN;
-    AppTcp_setStreamMode(mode);
-  } else if ((argc == 2) && (strcmp(argv[1], "1") == 0)) {
-    mode = ENET_STREAM_MODE_TEST;
+    mode = current;
+  } else if (argc == 2 && argv[1][0] >= '0' && argv[1][0] <= '2' && argv[1][1] == '\0') {
+    mode = (uint8_t)(argv[1][0] - '0');
+    if (mode != current && (mode == ENET_STREAM_MODE_ADCBUF || current == ENET_STREAM_MODE_ADCBUF) &&
+        gMmwMssMCB.sensorState == MmwDemo_SensorState_STARTED) {
+      CLI_write("Use sensorStop before entering or leaving raw ADCBUF mode\n");
+      return -1;
+    }
     AppTcp_setStreamMode(mode);
   } else {
-    CLI_write("Usage: enetTestMode <0|1> (0=Cartesian, 1=test pattern)\n");
+    CLI_write("Usage: enetTestMode [0|1|2] (0=Cartesian, 1=diagnostic header, 2=raw ADCBUF)\n");
     return -1;
   }
 
-  CLI_write("Ethernet stream mode: %u (%s)\n", (unsigned int)mode,
-            (mode == ENET_STREAM_MODE_TEST) ? "test pattern" : "Cartesian");
+  CLI_write("Ethernet stream mode: %u (%s)\n", (unsigned int)mode, modeNames[mode]);
+  return 0;
+}
+
+static int32_t MmwDemo_CLIStreamPath(int32_t argc, char *argv[]) {
+  static const char *const pathNames[] = {"LVDS", "Ethernet", "LVDS + Ethernet"};
+  uint8_t path;
+
+  if (argc == 1) {
+    path = AppTcp_getStreamPath();
+  } else if (argc == 2 && argv[1][0] >= '0' && argv[1][0] <= '2' &&
+             argv[1][1] == '\0') {
+    if (gMmwMssMCB.sensorState == MmwDemo_SensorState_STARTED) {
+      CLI_write("Use sensorStop before changing streamPath\n");
+      return -1;
+    }
+    path = (uint8_t)(argv[1][0] - '0');
+    AppTcp_setStreamPath(path);
+  } else {
+    CLI_write("Usage: streamPath [0|1|2] (0=LVDS, 1=Ethernet, 2=both)\n");
+    return -1;
+  }
+
+  CLI_write("Stream path: %u (%s)\n", (unsigned int)path, pathNames[path]);
   return 0;
 }
 #endif
@@ -2256,10 +2308,18 @@ void MmwDemo_CLIInit(uint8_t taskPriority) {
   cliCfg.tableEntry[cnt].cmdHandlerFxn = MmwDemo_CLIEnetCfg;
   cnt++;
 
-  if ((cnt + 1U) < CLI_MAX_CMD) {
+  if ((cnt + 3U) < CLI_MAX_CMD) {
+    cliCfg.tableEntry[cnt].cmd = "enetStats";
+    cliCfg.tableEntry[cnt].helpString = "Show Ethernet result drop counters";
+    cliCfg.tableEntry[cnt].cmdHandlerFxn = MmwDemo_CLIEnetStats;
+    cnt++;
     cliCfg.tableEntry[cnt].cmd = "enetTestMode";
-    cliCfg.tableEntry[cnt].helpString = "[0|1] (0=Cartesian, 1=test pattern)";
+    cliCfg.tableEntry[cnt].helpString = "[0|1|2] (0=Cartesian, 1=diagnostic header, 2=raw ADCBUF)";
     cliCfg.tableEntry[cnt].cmdHandlerFxn = MmwDemo_CLIEnetTestMode;
+    cnt++;
+    cliCfg.tableEntry[cnt].cmd = "streamPath";
+    cliCfg.tableEntry[cnt].helpString = "[0|1|2] (0=LVDS, 1=Ethernet, 2=both)";
+    cliCfg.tableEntry[cnt].cmdHandlerFxn = MmwDemo_CLIStreamPath;
     cnt++;
   } else {
     test_print("Error: No CLI table space for enetTestMode\n");

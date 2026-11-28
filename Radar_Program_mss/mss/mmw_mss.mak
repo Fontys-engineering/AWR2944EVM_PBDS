@@ -91,7 +91,8 @@ MSS_MMW_TDM_DEMO_ENET_SOURCES = $(MSS_MMW_DEMO_SOURCES) \
                                 enet_stream.c \
                                  enet_cpswconfighandler.c \
                                  enet_tcpclient.c \
-                                 plasma_enet_test.c
+                                 plasma_enet_test.c \
+                                 adcbuf_enet.c
 
 MSS_MMW_DEMO_SOURCES_GEN  = ti_board_config.c \
                             ti_board_open_close.c \
