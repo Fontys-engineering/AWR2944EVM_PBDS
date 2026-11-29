@@ -150,7 +150,9 @@ MSS_LDFLAGS := -Wl,-m$(OUT)/mss/Radar_Program_mss.map $(addprefix -Wl$(comma)-i,
 
 MSS_OBJS := $(addprefix $(OUT)/mss/,$(notdir $(filter-out $(MSS_GEN)/%,$(MSS_SRCS:.c=.o)))) \
             $(addprefix $(OUT)/mss/gen/,$(GEN_SRCS:.c=.o))
-vpath %.c $(sort $(dir $(filter-out $(MSS_GEN)/%,$(MSS_SRCS))))
+# project dirs first: the SDK ships files with the same name (e.g. ti/demo/utils/enet_tcpclient.c)
+MSS_VPATH_SRCS := $(filter-out $(MSS_GEN)/%,$(MSS_SRCS))
+vpath %.c $(sort $(dir $(filter $(MSS_DIR)/%,$(MSS_VPATH_SRCS)))) $(sort $(dir $(filter-out $(MSS_DIR)/%,$(MSS_VPATH_SRCS))))
 
 $(OUT)/mss/gen/%.o: $(MSS_GEN)/%.c | $(SYSCFG_OK)
 	@echo "CC  [mss]  $(notdir $<)"
