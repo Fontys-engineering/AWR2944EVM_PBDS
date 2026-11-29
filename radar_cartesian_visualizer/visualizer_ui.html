@@ -1,0 +1,2485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TI mmWave AWR294x Radar Cockpit Visualizer</title>
+<style>
+  :root {
+    --bg-main: #06090f;
+    --bg-card: rgba(13, 20, 34, 0.85);
+    --bg-panel: rgba(18, 27, 46, 0.92);
+    --border-color: rgba(0, 240, 255, 0.2);
+    --border-bright: rgba(0, 240, 255, 0.6);
+    --cyan: #00f0ff;
+    --green: #00ff88;
+    --amber: #ffb700;
+    --red: #ff3366;
+    --purple: #b026ff;
+    --text-primary: #e6f1ff;
+    --text-dim: #798ea4;
+    --font-mono: "SF Mono", "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+
+  body {
+    background-color: var(--bg-main);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Top Bar HUD */
+  header.hud-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 16px;
+    background: linear-gradient(180deg, rgba(16,26,45,0.98) 0%, rgba(10,16,28,0.95) 100%);
+    border-bottom: 1px solid var(--border-color);
+    box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+    z-index: 100;
+  }
+
+  .logo-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .radar-pulse-icon {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid var(--cyan);
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .radar-pulse-icon::after {
+    content: '';
+    width: 6px;
+    height: 6px;
+    background: var(--cyan);
+    border-radius: 50%;
+    box-shadow: 0 0 10px var(--cyan);
+  }
+  .app-title {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--cyan);
+    text-shadow: 0 0 10px rgba(0, 240, 255, 0.4);
+  }
+  .app-subtitle {
+    font-size: 11px;
+    color: var(--text-dim);
+    font-family: var(--font-mono);
+  }
+
+  /* Source selector buttons */
+  .source-selector {
+    display: flex;
+    background: rgba(6, 12, 22, 0.8);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .mode-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-dim);
+    padding: 5px 12px;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    font-weight: 600;
+    cursor: pointer;
+    border-radius: 4px;
+    transition: all 0.2s ease;
+  }
+  .mode-btn:hover {
+    color: var(--text-primary);
+    background: rgba(0, 240, 255, 0.1);
+  }
+  .mode-btn.active {
+    background: var(--cyan);
+    color: #06090f;
+    box-shadow: 0 0 12px rgba(0, 240, 255, 0.5);
+  }
+
+  /* Telemetry Status Badges */
+  .status-badges {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+  .badge {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    background: rgba(10, 18, 32, 0.7);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 4px;
+  }
+  .status-indicator {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #555;
+  }
+  .status-indicator.connected {
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green);
+    animation: blink 2s infinite ease-in-out;
+  }
+  .status-indicator.sim {
+    background: var(--cyan);
+    box-shadow: 0 0 8px var(--cyan);
+  }
+  .status-indicator.rec {
+    background: var(--red);
+    box-shadow: 0 0 8px var(--red);
+    animation: blink 1s infinite;
+  }
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  /* Main Workspace Layout */
+  .main-workspace {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* Left / Viewport Area */
+  .viewport-container {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+    border-right: 1px solid var(--border-color);
+  }
+
+  .view-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    background: rgba(8, 14, 25, 0.95);
+    border-bottom: 1px solid var(--border-color);
+    padding: 4px 12px;
+    gap: 6px;
+  }
+  .view-tab {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--text-dim);
+    padding: 6px 14px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.15s;
+  }
+  .view-tab:hover {
+    color: var(--text-primary);
+    border-color: rgba(0, 240, 255, 0.3);
+  }
+  .view-tab.active {
+    background: rgba(0, 240, 255, 0.15);
+    border-color: var(--cyan);
+    color: var(--cyan);
+  }
+
+  .viewports-wrapper {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    background: radial-gradient(circle at center, #0a101d 0%, #05080e 100%);
+  }
+
+  /* Multi-viewport layout containers */
+  .view-pane {
+    position: absolute;
+    inset: 0;
+    display: none;
+    overflow: hidden;
+  }
+  .view-pane.active {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Split view: dual canvas side by side */
+  .split-container {
+    display: flex;
+    width: 100%;
+    height: 100%;
+  }
+  .split-pane {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    position: relative;
+    overflow: hidden;
+  }
+  .split-pane:first-child {
+    border-right: 1px solid var(--border-color);
+  }
+  .pane-header-badge {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    background: rgba(6, 12, 22, 0.75);
+    border: 1px solid var(--border-color);
+    padding: 3px 8px;
+    border-radius: 3px;
+    font-size: 10px;
+    font-family: var(--font-mono);
+    color: var(--cyan);
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* Viewport overlays */
+  .view-overlay-controls {
+    position: absolute;
+    bottom: 12px;
+    left: 12px;
+    display: flex;
+    gap: 8px;
+    z-index: 15;
+  }
+  .overlay-btn {
+    background: rgba(10, 18, 32, 0.85);
+    border: 1px solid var(--border-color);
+    color: var(--text-dim);
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-family: var(--font-mono);
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .overlay-btn:hover {
+    color: var(--cyan);
+    border-color: var(--cyan);
+  }
+
+  /* Tooltip for points */
+  #pointTooltip {
+    position: absolute;
+    display: none;
+    background: rgba(10, 16, 28, 0.95);
+    border: 1px solid var(--cyan);
+    box-shadow: 0 4px 16px rgba(0, 240, 255, 0.3);
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-primary);
+    pointer-events: none;
+    z-index: 1000;
+    white-space: pre;
+    line-height: 1.4;
+  }
+
+  /* Right Sidebar (Analytics & Data Inspector) */
+  .sidebar-container {
+    width: 420px;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-panel);
+    overflow: hidden;
+  }
+
+  .sidebar-section {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border-color);
+  }
+  .sidebar-title {
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--cyan);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  /* Stat Grid */
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .stat-card {
+    background: rgba(6, 12, 22, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 4px;
+    padding: 6px 8px;
+  }
+  .stat-label {
+    font-size: 9px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    margin-bottom: 2px;
+  }
+  .stat-value {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+  .stat-value.highlight-cyan { color: var(--cyan); }
+  .stat-value.highlight-green { color: var(--green); }
+  .stat-value.highlight-amber { color: var(--amber); }
+  .stat-value.highlight-red { color: var(--red); }
+
+  /* Cluster List */
+  .cluster-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 120px;
+    overflow-y: auto;
+  }
+  .cluster-item {
+    background: rgba(6, 12, 22, 0.6);
+    border-left: 3px solid var(--cyan);
+    border-radius: 0 4px 4px 0;
+    padding: 6px 8px;
+    font-size: 10px;
+    font-family: var(--font-mono);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .cluster-tag {
+    font-weight: bold;
+    color: var(--text-primary);
+  }
+  .cluster-meta {
+    color: var(--text-dim);
+  }
+
+  /* Object Table */
+  .table-container {
+    flex: 1;
+    overflow-y: auto;
+    font-family: var(--font-mono);
+    font-size: 10px;
+  }
+  table.radar-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  table.radar-table th {
+    position: sticky;
+    top: 0;
+    background: rgba(14, 22, 38, 0.98);
+    color: var(--cyan);
+    font-weight: 600;
+    padding: 6px 8px;
+    text-align: left;
+    border-bottom: 1px solid var(--border-color);
+  }
+  table.radar-table td {
+    padding: 4px 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  }
+  table.radar-table tr:hover {
+    background: rgba(0, 240, 255, 0.1);
+    cursor: pointer;
+  }
+  table.radar-table tr.selected {
+    background: rgba(0, 240, 255, 0.25);
+    border-left: 3px solid var(--cyan);
+  }
+  .badge-pass { color: var(--green); }
+  .badge-warn { color: var(--red); }
+  .vel-app { color: var(--cyan); font-weight: bold; }
+  .vel-rec { color: var(--amber); font-weight: bold; }
+  .vel-stat { color: var(--text-dim); }
+
+  /* Bottom Control Panel */
+  footer.controls-bar {
+    background: linear-gradient(0deg, rgba(14,22,38,0.98) 0%, rgba(10,16,28,0.95) 100%);
+    border-top: 1px solid var(--border-color);
+    padding: 8px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    z-index: 50;
+  }
+
+  .controls-group {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .slider-control {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    font-family: var(--font-mono);
+    color: var(--text-dim);
+  }
+  .slider-control span.val {
+    color: var(--cyan);
+    min-width: 38px;
+  }
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 4px;
+    background: rgba(255, 255, 255, 0.2);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+    width: 80px;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--cyan);
+    box-shadow: 0 0 6px var(--cyan);
+    cursor: pointer;
+  }
+
+  .select-control {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    font-family: var(--font-mono);
+    color: var(--text-dim);
+  }
+  select {
+    background: rgba(6, 12, 22, 0.8);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    padding: 3px 6px;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    outline: none;
+  }
+
+  /* Playback Toolbar */
+  .playback-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(6, 12, 22, 0.8);
+    padding: 4px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color);
+  }
+  .action-btn {
+    background: rgba(0, 240, 255, 0.1);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-family: var(--font-mono);
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .action-btn:hover {
+    background: var(--cyan);
+    color: #06090f;
+    box-shadow: 0 0 8px rgba(0, 240, 255, 0.4);
+  }
+  .action-btn.active {
+    background: var(--green);
+    color: #06090f;
+    border-color: var(--green);
+  }
+  .action-btn.btn-rec {
+    border-color: var(--red);
+    color: var(--red);
+  }
+  .action-btn.btn-rec.recording {
+    background: var(--red);
+    color: #fff;
+    box-shadow: 0 0 10px var(--red);
+  }
+
+  /* Scrollbars */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.2); }
+  ::-webkit-scrollbar-thumb { background: rgba(0, 240, 255, 0.3); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--cyan); }
+  .telemetry-panel { padding: 16px clamp(12px, 3vw, 28px); }
+  .telemetry-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .telemetry-header h2 { font-size: 17px; margin: 0; }
+  .telemetry-kicker { color: var(--cyan); font-size: 10px; letter-spacing: 0.12em; margin: 0 0 4px; }
+  .telemetry-note { color: var(--text-dim); font-size: 12px; margin: 10px 0; }
+  #rangeCanvas { flex: 1; min-height: 100px; width: 100%; height: 0; }
+  .range-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 11px; }
+  .range-gradient { width: clamp(70px, 20vw, 220px); height: 8px; border-radius: 2px; }
+  .range-gap-key { background: #39414d; width: 9px; height: 9px; margin-left: 12px; }
+  .adc-config-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
+  .adc-config-picker input[type="file"] { max-width: min(100%, 330px); color: var(--text-dim); font-size: 11px; }
+  .adc-config-name { color: var(--text-dim); font-size: 11px; }
+  .plasma-fields { display: grid; grid-template-columns: minmax(0, 230px) 1fr; gap: 0 16px; margin: 0; overflow: auto; }
+  .plasma-fields dt, .plasma-fields dd { margin: 0; padding: 7px 0; border-bottom: 1px solid var(--border-color); }
+  .plasma-fields dt { color: var(--text-dim); }
+  .telemetry-panel button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+</style>
+</head>
+<body>
+
+<!-- Header HUD -->
+<header class="hud-bar">
+  <div class="logo-group">
+    <div class="radar-pulse-icon"></div>
+    <div>
+      <div class="app-title">TI AWR294x Radar Cockpit Visualizer</div>
+      <div class="app-subtitle">TCP CPSW Port 7 | Cartesian · Plasma test · Raw ADC | Real-Time Engine</div>
+    </div>
+  </div>
+
+  <!-- Mode Selector -->
+  <div class="source-selector">
+    <button class="mode-btn active" id="btnModeLive" onclick="setMode('live')">● LIVE TCP</button>
+    <button class="mode-btn" id="btnModeSim" onclick="setMode('sim')">🚀 SIMULATOR</button>
+    <button class="mode-btn" id="btnModePcap" onclick="setMode('pcap')">📼 PCAP REPLAY</button>
+    <button class="mode-btn" id="btnModeCsv" onclick="setMode('csv')">📄 CSV REPLAY</button>
+  </div>
+
+  <!-- Telemetry Badges -->
+  <div class="status-badges">
+    <div class="badge">
+      <div class="status-indicator" id="connLed"></div>
+      <span id="connLabel">INITIALIZING</span>
+    </div>
+    <div class="badge">
+      <span>FPS: <strong id="fpsBadge" style="color:var(--cyan)">0.0</strong></span>
+    </div>
+    <div class="badge">
+      <span>FRAME: <strong id="frameBadge">#0</strong></span>
+    </div>
+    <div class="badge">
+      <span>TARGETS: <strong id="objBadge" style="color:var(--green)">0</strong></span>
+    </div>
+    <button class="action-btn" id="btnServerTarget" onclick="promptServerConfig()" title="Configure WebSocket Host:Port">⚙ SERVER</button>
+    <button class="action-btn" id="btnClientDemo" onclick="toggleClientDemo()" title="Toggle standalone browser demo stream">⚡ DEMO</button>
+    <button class="action-btn btn-rec" id="btnRecordCsv" onclick="toggleCsvRecording()">● REC CSV</button>
+  </div>
+</header>
+
+<!-- Main Workspace -->
+<div class="main-workspace">
+  <!-- Viewport Area -->
+  <div class="viewport-container">
+    <div class="view-tabs">
+      <button class="view-tab active" onclick="switchView('dual')">◫ DUAL SPLIT (BEV + 3D)</button>
+      <button class="view-tab" onclick="switchView('bev')">◎ BIRD'S EYE VIEW (BEV)</button>
+      <button class="view-tab" onclick="switchView('3d')">❖ 3D POINT CLOUD</button>
+      <button class="view-tab" onclick="switchView('elev')">⬒ ELEVATION (SIDE)</button>
+      <button class="view-tab" onclick="switchView('doppler')">☲ RANGE-DOPPLER</button>
+      <button class="view-tab" onclick="switchView('plasma')">PLASMA TEST</button>
+      <button class="view-tab" onclick="switchView('adc')">ADC RANGE–TIME</button>
+    </div>
+
+    <div class="viewports-wrapper">
+      <!-- Dual Split View -->
+      <div class="view-pane active" id="pane-dual">
+        <div class="split-container">
+          <div class="split-pane">
+            <div class="pane-header-badge">BEV Planar Scope (2D)</div>
+            <canvas id="canvasBevDual"></canvas>
+          </div>
+          <div class="split-pane">
+            <div class="pane-header-badge">3D Frustum Point Cloud (WebGL)</div>
+            <canvas id="canvas3dDual"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Full BEV View -->
+      <div class="view-pane" id="pane-bev">
+        <div class="pane-header-badge">Bird's Eye View Planar Scope</div>
+        <canvas id="canvasBevFull"></canvas>
+      </div>
+
+      <!-- Full 3D View -->
+      <div class="view-pane" id="pane-3d">
+        <div class="pane-header-badge">Interactive 3D Point Cloud Frustum</div>
+        <canvas id="canvas3dFull"></canvas>
+      </div>
+
+      <!-- Elevation View -->
+      <div class="view-pane" id="pane-elev">
+        <div class="pane-header-badge">Elevation Profile: Height (Z) vs Forward Range (Y)</div>
+        <canvas id="canvasElev"></canvas>
+      </div>
+
+      <!-- Range Doppler View -->
+      <div class="view-pane" id="pane-doppler">
+        <div class="pane-header-badge">Range-Doppler Matrix: Forward Range (Y) vs Velocity (V)</div>
+        <canvas id="canvasDoppler"></canvas>
+      </div>
+
+      <section class="view-pane telemetry-panel" id="pane-plasma" aria-labelledby="plasmaTitle">
+        <div class="telemetry-header">
+          <div><p class="telemetry-kicker">MODE 1 · PLSM</p><h2 id="plasmaTitle">Plasma diagnostics</h2></div>
+        </div>
+        <p class="telemetry-note" id="plasmaStatus">Waiting for a plasma test record. This mode sends no measured plasma samples.</p>
+        <dl class="plasma-fields" id="plasmaFields"></dl>
+      </section>
+
+      <section class="view-pane telemetry-panel" id="pane-adc" aria-labelledby="rangeTitle">
+        <div class="telemetry-header">
+          <div><p class="telemetry-kicker">MODE 2 · ADC1</p><h2 id="rangeTitle">Echo strength over time</h2></div>
+          <button class="action-btn" id="btnRangePause" onclick="toggleRangePause()" aria-pressed="false">Pause sweep</button>
+        </div>
+        <p class="telemetry-note" id="rangeStatus">Waiting for ADC1 data. Start the visualizer with the radar’s exact <code>--adc-cfg</code>.</p>
+        <div class="adc-config-picker">
+          <label for="adcConfigFile">ADC profile</label>
+          <input id="adcConfigFile" type="file" accept=".cfg,.txt" />
+          <span class="adc-config-name" id="adcConfigName">Using the startup profile</span>
+        </div>
+        <canvas id="rangeCanvas" role="img" aria-label="Range–time heatmap, 0 to 15 seconds and 0 to 4 meters"></canvas>
+        <div class="range-legend">
+          <span>−95 dBFS</span><span class="range-gradient" id="rangeGradient"></span><span>−20 dBFS</span>
+          <span class="range-gap-key"></span><span>No data / beyond unambiguous range</span>
+        </div>
+      </section>
+
+      <!-- Tooltip -->
+      <div id="pointTooltip"></div>
+
+      <!-- Viewport overlay actions -->
+      <div class="view-overlay-controls" id="cartesianActions">
+        <button class="overlay-btn" onclick="reset3dCamera()">RESET 3D CAMERA</button>
+        <button class="overlay-btn" onclick="clearTrails()">CLEAR TRAILS</button>
+        <button class="overlay-btn" onclick="saveSnapshot()">SAVE SNAPSHOT</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Sidebar -->
+  <div class="sidebar-container" id="cartesianSidebar">
+    <!-- Active Frame Metrics -->
+    <div class="sidebar-section">
+      <div class="sidebar-title">
+        <span>Active Frame Analytics</span>
+        <span id="rateLabel" style="font-size:10px; color:var(--text-dim)">0.0 KB/s</span>
+      </div>
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="stat-label">Nearest Target</div>
+          <div class="stat-value highlight-cyan" id="statMinRange">0.00 m</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Max Range</div>
+          <div class="stat-value" id="statMaxRange">0.00 m</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Avg Distance</div>
+          <div class="stat-value" id="statAvgRange">0.00 m</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Max Approach</div>
+          <div class="stat-value highlight-cyan" id="statMaxApp">0.0 m/s</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Max Recede</div>
+          <div class="stat-value highlight-amber" id="statMaxRec">0.0 m/s</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Valid Ratio</div>
+          <div class="stat-value highlight-green" id="statValidRatio">100%</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Detected Object Clusters -->
+    
+    <!-- Cartesian Coordinate Reference -->
+    <div class="sidebar-section" style="padding: 6px 14px; background: rgba(0, 240, 255, 0.03);">
+      <div style="font-size: 9px; font-family: var(--font-mono); color: var(--text-dim); display:flex; justify-content:space-between;">
+        <span><strong>X:</strong> Lateral (-L / +R)</span>
+        <span><strong>Y:</strong> Forward</span>
+        <span><strong>Z:</strong> Height (-D / +U)</span>
+      </div>
+      <div style="font-size: 9px; font-family: var(--font-mono); color: var(--text-dim); margin-top:2px; display:flex; justify-content:space-between;">
+        <span style="color:var(--cyan)"><strong>V &lt; 0:</strong> Approaching</span>
+        <span style="color:var(--amber)"><strong>V &gt; 0:</strong> Receding</span>
+        <span style="color:var(--green)"><strong>V = 0:</strong> Clutter</span>
+      </div>
+    </div>
+
+    <div class="sidebar-section" style="max-height: 180px;">
+      <div class="sidebar-title">
+        <span>Segmented Object Clusters</span>
+        <span id="statClusterCount" style="color:var(--cyan)">0 Objects</span>
+      </div>
+      <div class="cluster-list" id="clusterContainer">
+        <div style="font-size:10px; color:var(--text-dim); padding:4px;">No clusters segmented in current frame.</div>
+      </div>
+    </div>
+
+    <!-- Object Table -->
+    <div class="sidebar-section" style="flex:1; display:flex; flex-direction:column; padding:0; overflow:hidden;">
+      <div class="sidebar-title" style="padding:10px 14px 6px 14px; margin:0;">
+        <span>Cartesian Detections (numObj)</span>
+        <span style="font-size:9px; color:var(--text-dim)">Click row to highlight</span>
+      </div>
+      <div class="table-container">
+        <table class="radar-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>X (m)</th>
+              <th>Y (m)</th>
+              <th>Z (m)</th>
+              <th>Range</th>
+              <th>Azimuth</th>
+              <th>V (m/s)</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="pointsTableBody">
+            <tr><td colspan="8" style="text-align:center; color:var(--text-dim); padding:16px;">Waiting for radar telemetry...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Bottom Controls Bar -->
+<footer class="controls-bar" id="cartesianControls">
+  <div class="controls-group">
+    <div class="slider-control">
+      <label>Max Range:</label>
+      <input type="range" id="rangeMax" min="10" max="250" step="5" value="80" oninput="updateRangeMax(this.value)">
+      <span class="val" id="valRangeMax">80m</span>
+    </div>
+
+    <div class="slider-control">
+      <label>FOV:</label>
+      <input type="range" id="fovSlider" min="30" max="180" step="10" value="120" oninput="updateFov(this.value)">
+      <span class="val" id="valFov">120°</span>
+    </div>
+
+    <div class="slider-control">
+      <label>Persistence:</label>
+      <input type="range" id="persistSlider" min="0" max="5.0" step="0.2" value="1.0" oninput="updatePersist(this.value)">
+      <span class="val" id="valPersist">1.0s</span>
+    </div>
+
+    <div class="slider-control">
+      <label>Vector Scale:</label>
+      <input type="range" id="vectorSlider" min="0" max="3.0" step="0.2" value="1.0" oninput="updateVectorScale(this.value)">
+      <span class="val" id="valVector">1.0x</span>
+    </div>
+
+    <div class="select-control">
+      <label>Color Map:</label>
+      <select id="colorModeSelect" onchange="updateColorMode(this.value)">
+        <option value="velocity">Doppler Velocity</option>
+        <option value="elevation">Height (Z)</option>
+        <option value="range">Range Distance</option>
+        <option value="validity">Pass / Warn Status</option>
+      </select>
+    </div>
+
+    <div class="select-control">
+      <label>Clusters:</label>
+      <input type="checkbox" id="chkClusters" checked onchange="toggleClusters(this.checked)" style="cursor:pointer">
+    </div>
+
+    <div class="select-control">
+      <label>Sweep:</label>
+      <input type="checkbox" id="chkSweep" checked onchange="toggleSweep(this.checked)" style="cursor:pointer">
+    </div>
+  </div>
+
+  <!-- Playback controls -->
+  <div class="playback-bar" id="playbackToolbar">
+    <button class="action-btn" onclick="playbackAction('prev')">|◀</button>
+    <button class="action-btn" id="btnPlayPause" onclick="playbackAction('play_pause')">❚❚ PAUSE</button>
+    <button class="action-btn" onclick="playbackAction('next')">▶|</button>
+    <div class="select-control">
+      <select id="speedSelect" onchange="playbackAction('speed', this.value)">
+        <option value="0.5">0.5x</option>
+        <option value="1.0" selected>1.0x</option>
+        <option value="2.0">2.0x</option>
+        <option value="4.0">4.0x</option>
+      </select>
+    </div>
+  </div>
+</footer>
+
+<script src="range_sweep.js"></script>
+<script>
+/* =============================================================================
+   State Management & Global Variables
+   ============================================================================= */
+const state = {
+  mode: 'live',
+  customServerHost: (typeof localStorage !== 'undefined' && localStorage.getItem) ? (localStorage.getItem('radar_ws_target') || '') : '',
+  clientDemoActive: false,
+  clientDemoTimer: null,
+  currentFrame: null,
+  history: [],          // Past frames for temporal decay
+  maxRange: 80.0,       // meters
+  fovDeg: 120.0,        // field of view degrees
+  persistenceTime: 1.0, // seconds
+  vectorScale: 1.0,
+  colorMode: 'velocity',
+  showClusters: true,
+  showSweep: true,
+  selectedPointId: null,
+  activeView: 'dual',
+  isPaused: false,
+  isRecording: false,
+  ws: null,
+  sweepAngle: 0.0,
+  lastFrameTime: performance.now(),
+  camera3d: {
+    yaw: 0.0,           // radians
+    pitch: 0.55,        // radians
+    dist: 35.0,         // meters
+    target: [0, 20, 0], // focus point [x, y, z]
+    isDragging: false,
+    dragButton: 0,
+    lastMouseX: 0,
+    lastMouseY: 0
+  }
+};
+window.state = state;
+
+/* =============================================================================
+   WebSocket Client Connection
+   ============================================================================= */
+function getWsEndpoint() {
+  const protocol = (window.location && window.location.protocol === 'https:') ? 'wss:' : 'ws:';
+  let host = (window.location && window.location.host) ? window.location.host : '';
+  if (!host || host.trim() === '') {
+    host = state.customServerHost || '127.0.0.1:8080';
+  } else if (state.customServerHost) {
+    host = state.customServerHost;
+  }
+  return `${protocol}//${host}/ws`;
+}
+
+function initWebSocket() {
+  const wsUrl = getWsEndpoint();
+  console.log('[WS] Connecting to', wsUrl);
+
+  const ws = new WebSocket(wsUrl);
+  state.ws = ws;
+
+  ws.onopen = () => {
+    console.log('[WS] Connected successfully');
+    updateConnectionStatus(state.mode === 'sim' ? 'SIMULATING' : 'CONNECTED', state.mode === 'sim' ? 'sim' : 'connected');
+    sendWsMessage({ type: 'get_status' });
+  };
+
+  ws.onmessage = (event) => {
+    try {
+      const msg = JSON.parse(event.data);
+      handleServerMessage(msg);
+    } catch (e) {
+      console.error('[WS] Parse error', e);
+    }
+  };
+
+  ws.onclose = () => {
+    console.warn('[WS] Disconnected. Reconnecting in 2s...');
+    updateConnectionStatus('DISCONNECTED', '');
+    setTimeout(initWebSocket, 2000);
+  };
+
+  ws.onerror = (err) => {
+    console.error('[WS] Error:', err);
+  };
+}
+
+function sendWsMessage(obj) {
+  if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+    state.ws.send(JSON.stringify(obj));
+  }
+}
+
+function handleServerMessage(msg) {
+  if (msg.type === 'frame') {
+    followStream('frame');
+    processIncomingFrame(msg.data);
+  } else if (msg.type === 'plasma') {
+    followStream('plasma');
+    renderPlasma(msg.data);
+  } else if (msg.type === 'adc') {
+    followStream('adc');
+    receiveRangeColumn(msg.data);
+  } else if (msg.type === 'status') {
+    updateAdcConfigStatus(msg.adc_config_name, msg.adc_config_source);
+    if (msg.mode) {
+      state.mode = msg.mode;
+      updateModeButtons(msg.mode);
+      if (msg.mode === 'sim') {
+        updateConnectionStatus('SIMULATING', 'sim');
+      } else if (msg.mode === 'live') {
+        updateConnectionStatus('CONNECTED', 'connected');
+      } else {
+        updateConnectionStatus(msg.mode.toUpperCase() + ' REPLAY', 'sim');
+      }
+    }
+    if (msg.is_recording !== undefined) setRecordingState(msg.is_recording);
+    if (msg.is_paused !== undefined) {
+      state.isPaused = msg.is_paused;
+      const btn = document.getElementById('btnPlayPause');
+      if (btn) btn.textContent = state.isPaused ? '▶ PLAY' : '❚❚ PAUSE';
+    }
+  } else if (msg.type === 'config_error') {
+    setAdcConfigName('Config rejected: ' + msg.message, true);
+  }
+}
+
+function setAdcConfigName(text, error = false) {
+  const element = document.getElementById('adcConfigName');
+  if (!element) return;
+  element.textContent = text || 'Using the startup profile';
+  element.style.color = error ? 'var(--red)' : '';
+}
+
+function updateAdcConfigStatus(name, source) {
+  if (!name) return;
+  setAdcConfigName(name + ' · ' + (source || 'active'));
+}
+
+function inspectAdcConfig(text) {
+  const commands = new Set();
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.split('%', 1)[0].split('#', 1)[0].trim();
+    if (line) commands.add(line.split(/\s+/, 1)[0]);
+  }
+  const required = ['dfeDataOutputMode', 'profileCfg', 'frameCfg', 'channelCfg', 'chirpCfg'];
+  const missing = required.filter(command => !commands.has(command));
+  if (missing.length) throw new Error('missing ' + missing.join(', '));
+}
+
+function uploadAdcConfig(file) {
+  if (!file) return;
+  if (file.size > 128 * 1024) {
+    setAdcConfigName('Config rejected: file is larger than 128 KiB', true);
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      inspectAdcConfig(reader.result);
+      setAdcConfigName('Uploading ' + file.name + '…');
+      sendWsMessage({ type: 'set_adc_config', name: file.name, text: reader.result });
+    } catch (error) {
+      setAdcConfigName('Config rejected: ' + error.message, true);
+    }
+  };
+  reader.onerror = () => setAdcConfigName('Config rejected: could not read the file', true);
+  reader.readAsText(file);
+}
+
+function updateConnectionStatus(text, className) {
+  const led = document.getElementById('connLed');
+  const label = document.getElementById('connLabel');
+  led.className = 'status-indicator ' + className;
+  label.textContent = text;
+}
+
+/* =============================================================================
+   Frame Ingestion & Analytics Update
+   ============================================================================= */
+function processIncomingFrame(frame) {
+  if (state.isPaused) return;
+
+  const now = performance.now();
+  frame._receivedAt = now;
+  state.currentFrame = frame;
+
+  // Maintain history buffer
+  state.history.push(frame);
+  const cutoff = now - (state.persistenceTime * 1000);
+  state.history = state.history.filter(f => f._receivedAt >= cutoff);
+
+  // Update HUD and Telemetry
+  updateTelemetryUI(frame, now);
+  updateObjectTable(frame);
+  updateClustersUI(frame);
+
+  // Trigger render on all active views
+  renderAllViews();
+}
+
+function updateTelemetryUI(frame, now) {
+  const dt = (now - state.lastFrameTime) / 1000.0;
+  state.lastFrameTime = now;
+  const fps = dt > 0 ? (1.0 / dt).toFixed(1) : '0.0';
+
+  const pts = (frame && frame.points) ? frame.points : [];
+  document.getElementById('fpsBadge').textContent = fps;
+  document.getElementById('frameBadge').textContent = `#${frame.frame_idx || 0}`;
+  document.getElementById('objBadge').textContent = `${pts.length}`;
+
+  const a = (frame && frame.analytics) ? frame.analytics : {};
+  document.getElementById('statMinRange').textContent = `${(a.min_range || 0).toFixed(2)} m`;
+  document.getElementById('statMaxRange').textContent = `${(a.max_range || 0).toFixed(2)} m`;
+  document.getElementById('statAvgRange').textContent = `${(a.avg_range || 0).toFixed(2)} m`;
+
+  const maxApp = (a.max_approach_speed !== undefined) ? a.max_approach_speed : (a.min_vel < -0.1 ? Math.abs(a.min_vel) : 0.0);
+  const maxRec = (a.max_recede_speed !== undefined) ? a.max_recede_speed : (a.max_vel > 0.1 ? a.max_vel : 0.0);
+  document.getElementById('statMaxApp').textContent = `${maxApp.toFixed(1)} m/s`;
+  document.getElementById('statMaxRec').textContent = `${maxRec.toFixed(1)} m/s`;
+  document.getElementById('statValidRatio').textContent = `${a.valid_ratio || 0}%`;
+  document.getElementById('statClusterCount').textContent = `${a.cluster_count || 0} Objects`;
+
+  const bytesPerSec = ((pts.length * 16 + 6) / Math.max(dt, 0.001) / 1024.0).toFixed(1);
+  document.getElementById('rateLabel').textContent = `${bytesPerSec} KB/s`;
+}
+
+function updateClustersUI(frame) {
+  const container = document.getElementById('clusterContainer');
+  const clusters = frame.clusters || [];
+  if (clusters.length === 0) {
+    container.innerHTML = '<div style="font-size:10px; color:var(--text-dim); padding:4px;">No clusters segmented.</div>';
+    return;
+  }
+
+  container.innerHTML = clusters.map(c => {
+    const vStr = c.avg_velocity < -0.1 ? `← ${Math.abs(c.avg_velocity).toFixed(1)} m/s app.` :
+                 c.avg_velocity > 0.1 ? `→ ${c.avg_velocity.toFixed(1)} m/s rec.` : '0.0 stat.';
+    return `
+      <div class="cluster-item">
+        <div>
+          <span class="cluster-tag">#${c.cluster_id} ${c.class}</span>
+          <div class="cluster-meta">(${c.centroid.x.toFixed(1)}m, ${c.centroid.y.toFixed(1)}m, ${c.centroid.z.toFixed(1)}m) | ${c.point_count} pts</div>
+        </div>
+        <div style="font-weight:bold; color:var(--cyan)">${vStr}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function updateObjectTable(frame) {
+  const tbody = document.getElementById('pointsTableBody');
+  const pts = frame.points || [];
+  if (pts.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--text-dim); padding:16px;">Zero objects in current frame.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = pts.map(p => {
+    const isSel = state.selectedPointId === p.id ? 'class="selected"' : '';
+    const vClass = p.vel < -0.1 ? 'vel-app' : (p.vel > 0.1 ? 'vel-rec' : 'vel-stat');
+    const vDir = p.vel < -0.1 ? '←' : (p.vel > 0.1 ? '→' : ' ');
+    const statBadge = p.is_valid ? '<span class="badge-pass">PASS</span>' : '<span class="badge-warn">WARN</span>';
+    return `
+      <tr ${isSel} onclick="selectPoint(${p.id})">
+        <td>${p.id}</td>
+        <td>${p.x.toFixed(2)}</td>
+        <td>${p.y.toFixed(2)}</td>
+        <td>${p.z.toFixed(2)}</td>
+        <td>${p.range.toFixed(2)}</td>
+        <td>${p.azimuth.toFixed(1)}°</td>
+        <td class="${vClass}">${vDir} ${p.vel.toFixed(2)}</td>
+        <td>${statBadge}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function selectPoint(id) {
+  state.selectedPointId = (state.selectedPointId === id) ? null : id;
+  if (state.currentFrame) {
+    updateObjectTable(state.currentFrame);
+  }
+  renderAllViews();
+}
+
+/* =============================================================================
+   Color Palettes & Doppler Math
+   ============================================================================= */
+function getPointColor(p, alpha = 1.0) {
+  if (state.colorMode === 'velocity') {
+    const v = p.vel;
+    if (v < -0.1) {
+      // Approaching: bright cyan to blue
+      const t = Math.min(Math.abs(v) / 25.0, 1.0);
+      const r = Math.round(0);
+      const g = Math.round(240 * (1.0 - t * 0.4));
+      const b = 255;
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    } else if (v > 0.1) {
+      // Receding: amber to crimson
+      const t = Math.min(v / 25.0, 1.0);
+      const r = 255;
+      const g = Math.round(180 * (1.0 - t * 0.7));
+      const b = Math.round(50 * (1.0 - t));
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    } else {
+      // Stationary: neon green / mint
+      return `rgba(0, 255, 136, ${alpha})`;
+    }
+  } else if (state.colorMode === 'elevation') {
+    const z = p.z;
+    const t = Math.max(0, Math.min((z + 1.0) / 4.0, 1.0));
+    // Rainbow: Blue (low) -> Cyan -> Green -> Yellow -> Red (high)
+    const hue = (1.0 - t) * 240;
+    return `hsla(${hue}, 100%, 55%, ${alpha})`;
+  } else if (state.colorMode === 'range') {
+    const t = Math.min(p.range / state.maxRange, 1.0);
+    const hue = 180 + t * 180;
+    return `hsla(${hue}, 100%, 55%, ${alpha})`;
+  } else {
+    // Validity
+    return p.is_valid ? `rgba(0, 255, 136, ${alpha})` : `rgba(255, 51, 102, ${alpha})`;
+  }
+}
+
+/* =============================================================================
+   Bird's Eye View (BEV) 2D Canvas Renderer
+   ============================================================================= */
+function renderBEV(canvas) {
+  if (!canvas) return;
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (w <= 0 || h <= 0) return;
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Radar Origin: center bottom
+  const originX = w / 2;
+  const originY = h - 35;
+  const scale = Math.max(0.1, (h - 60) / state.maxRange); // pixels per meter
+
+  // 1. Draw Range Rings
+  const ringStep = state.maxRange <= 25 ? 5 : (state.maxRange <= 60 ? 10 : (state.maxRange <= 120 ? 20 : 50));
+  ctx.lineWidth = 1;
+
+  for (let r = ringStep; r <= state.maxRange; r += ringStep) {
+    const pxRadius = r * scale;
+    ctx.strokeStyle = 'rgba(0, 240, 255, 0.12)';
+    ctx.beginPath();
+    ctx.arc(originX, originY, pxRadius, Math.PI, 2 * Math.PI);
+    ctx.stroke();
+
+    // Distance label
+    ctx.fillStyle = 'rgba(0, 240, 255, 0.5)';
+    ctx.font = '10px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${r}m`, originX, originY - pxRadius - 4);
+  }
+
+  // 2. Azimuth Angle Sector Rays
+  const halfFov = (state.fovDeg / 2) * (Math.PI / 180);
+  const angles = [-60, -45, -30, 0, 30, 45, 60].filter(a => Math.abs(a * Math.PI / 180) <= halfFov);
+
+  for (const deg of angles) {
+    const rad = (90 - deg) * (Math.PI / 180);
+    const endX = originX + Math.cos(rad) * (state.maxRange * scale);
+    const endY = originY - Math.sin(rad) * (state.maxRange * scale);
+
+    ctx.strokeStyle = deg === 0 ? 'rgba(0, 240, 255, 0.35)' : 'rgba(0, 240, 255, 0.1)';
+    ctx.beginPath();
+    ctx.moveTo(originX, originY);
+    ctx.lineTo(endX, endY);
+    ctx.stroke();
+
+    // Angle label at edge
+    ctx.fillStyle = 'rgba(0, 240, 255, 0.4)';
+    ctx.font = '9px monospace';
+    ctx.fillText(`${deg > 0 ? '+' : ''}${deg}°`, endX, endY - 6);
+  }
+
+  // 3. Phosphor Sweep Line
+  if (state.showSweep) {
+    const sweepDir = -halfFov + (state.sweepAngle % (halfFov * 2));
+    const sweepRad = Math.PI / 2 - sweepDir;
+    const sweepLen = Math.max(15, state.maxRange * scale);
+    const innerR = Math.min(10, sweepLen * 0.1);
+
+    const grad = ctx.createRadialGradient(originX, originY, innerR, originX, originY, sweepLen);
+    grad.addColorStop(0, 'rgba(0, 255, 136, 0.25)');
+    grad.addColorStop(1, 'rgba(0, 255, 136, 0.0)');
+
+    ctx.beginPath();
+    ctx.moveTo(originX, originY);
+    ctx.arc(originX, originY, sweepLen, -sweepRad - 0.15, -sweepRad);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(0, 255, 136, 0.6)';
+    ctx.beginPath();
+    ctx.moveTo(originX, originY);
+    ctx.lineTo(originX + Math.cos(-sweepRad) * sweepLen, originY + Math.sin(-sweepRad) * sweepLen);
+    ctx.stroke();
+  }
+
+  // 4. Radar Origin Sensor Glyph
+  ctx.fillStyle = '#00f0ff';
+  ctx.beginPath();
+  ctx.moveTo(originX, originY - 10);
+  ctx.lineTo(originX - 7, originY + 4);
+  ctx.lineTo(originX + 7, originY + 4);
+  ctx.closePath();
+  ctx.fill();
+
+  // 5. Draw Point History (Trails)
+  const now = performance.now();
+  for (const histFrame of state.history) {
+    const ageSec = (now - histFrame._receivedAt) / 1000.0;
+    const alpha = Math.max(0, 1.0 - (ageSec / Math.max(state.persistenceTime, 0.01))) * 0.45;
+    if (alpha <= 0.01) continue;
+
+    for (const p of histFrame.points) {
+      if (!p.is_valid) continue;
+      const px = originX + p.x * scale;
+      const py = originY - p.y * scale;
+      ctx.fillStyle = getPointColor(p, alpha);
+      ctx.beginPath();
+      ctx.arc(px, py, 2.5, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  }
+
+  // 6. Draw Current Frame Points & Velocity Vectors
+  if (state.currentFrame) {
+    const pts = state.currentFrame.points || [];
+
+    // Cluster Bounding Boxes
+    if (state.showClusters && state.currentFrame.clusters) {
+      for (const cl of state.currentFrame.clusters) {
+        const b = cl.bbox;
+        const bx = originX + b.min_x * scale;
+        const by = originY - b.max_y * scale;
+        const bw = b.dx * scale;
+        const bh = b.dy * scale;
+
+        ctx.strokeStyle = 'rgba(176, 38, 255, 0.6)';
+        ctx.fillStyle = 'rgba(176, 38, 255, 0.12)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.fillRect(bx, by, bw, bh);
+
+        // Tag label
+        ctx.fillStyle = '#b026ff';
+        ctx.font = '10px monospace';
+        ctx.fillText(`[${cl.class}]`, bx, by - 4);
+      }
+    }
+
+    // Individual Points
+    for (const p of pts) {
+      const px = originX + p.x * scale;
+      const py = originY - p.y * scale;
+
+      // Glow halo
+      ctx.fillStyle = getPointColor(p, 0.25);
+      ctx.beginPath();
+      ctx.arc(px, py, 7, 0, 2 * Math.PI);
+      ctx.fill();
+
+      // Core point
+      ctx.fillStyle = getPointColor(p, 1.0);
+      ctx.beginPath();
+      ctx.arc(px, py, 3.5, 0, 2 * Math.PI);
+      ctx.fill();
+
+      // Velocity Vector Arrow
+      if (Math.abs(p.vel) > 0.1 && state.vectorScale > 0) {
+        // Project velocity along radial vector
+        const r = p.range > 0 ? p.range : 1.0;
+        const vx = p.vel * (p.x / r);
+        const vy = p.vel * (p.y / r);
+        const vLen = state.vectorScale * 1.5;
+        const vEndX = px + vx * scale * vLen;
+        const vEndY = py - vy * scale * vLen;
+
+        ctx.strokeStyle = p.vel < 0 ? '#00f0ff' : '#ffb700';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(vEndX, vEndY);
+        ctx.stroke();
+
+        // Arrow head
+        const angle = Math.atan2(vEndY - py, vEndX - px);
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.beginPath();
+        ctx.moveTo(vEndX, vEndY);
+        ctx.lineTo(vEndX - 6 * Math.cos(angle - 0.4), vEndY - 6 * Math.sin(angle - 0.4));
+        ctx.lineTo(vEndX - 6 * Math.cos(angle + 0.4), vEndY - 6 * Math.sin(angle + 0.4));
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Selected Reticle Highlight
+      if (state.selectedPointId === p.id) {
+        ctx.strokeStyle = '#00f0ff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(px, py, 11, 0, 2 * Math.PI);
+        ctx.stroke();
+        ctx.strokeRect(px - 14, py - 14, 28, 28);
+      }
+    }
+  }
+}
+
+/* =============================================================================
+   WebGL 3D Point Cloud Frustum Renderer (100% Pure Vanilla WebGL)
+   ============================================================================= */
+const glContexts = {};
+
+function initWebGL(canvas) {
+  if (glContexts[canvas.id]) return glContexts[canvas.id];
+
+  const gl = canvas.getContext('webgl', { antialias: true, alpha: false, preserveDrawingBuffer: true });
+  if (!gl) {
+    console.warn('WebGL not supported on', canvas.id);
+    return null;
+  }
+
+  // Shaders for Points
+  const vsPoints = `
+    attribute vec3 a_position;
+    attribute vec4 a_color;
+    attribute float a_size;
+    uniform mat4 u_mvp;
+    varying vec4 v_color;
+    void main() {
+      gl_Position = u_mvp * vec4(a_position, 1.0);
+      gl_PointSize = a_size;
+      v_color = a_color;
+    }
+  `;
+  const fsPoints = `
+    precision mediump float;
+    varying vec4 v_color;
+    void main() {
+      float dist = length(gl_PointCoord - vec2(0.5));
+      if (dist > 0.5) discard;
+      float alpha = smoothstep(0.5, 0.2, dist) * v_color.a;
+      gl_FragColor = vec4(v_color.rgb, alpha);
+    }
+  `;
+
+  // Shaders for Lines (Grid, Frustum, Vectors)
+  const vsLines = `
+    attribute vec3 a_position;
+    attribute vec4 a_color;
+    uniform mat4 u_mvp;
+    varying vec4 v_color;
+    void main() {
+      gl_Position = u_mvp * vec4(a_position, 1.0);
+      v_color = a_color;
+    }
+  `;
+  const fsLines = `
+    precision mediump float;
+    varying vec4 v_color;
+    void main() {
+      gl_FragColor = v_color;
+    }
+  `;
+
+  function createProgram(vsSrc, fsSrc) {
+    const p = gl.createProgram();
+    const vs = gl.createShader(gl.VERTEX_SHADER);
+    gl.shaderSource(vs, vsSrc);
+    gl.compileShader(vs);
+    const fs = gl.createShader(gl.FRAGMENT_SHADER);
+    gl.shaderSource(fs, fsSrc);
+    gl.compileShader(fs);
+    gl.attachShader(p, vs);
+    gl.attachShader(p, fs);
+    gl.linkProgram(p);
+    return p;
+  }
+
+  const pProgram = createProgram(vsPoints, fsPoints);
+  const lProgram = createProgram(vsLines, fsLines);
+
+  const pBuffer = gl.createBuffer();
+  const lBuffer = gl.createBuffer();
+
+  const ctxObj = { gl, pProgram, lProgram, pBuffer, lBuffer };
+  glContexts[canvas.id] = ctxObj;
+  return ctxObj;
+}
+
+// 4x4 Matrix math helpers (Standard WebGL Column-Major)
+function mat4Perspective(fovy, aspect, near, far) {
+  const f = 1.0 / Math.tan(fovy / 2);
+  const nf = 1 / (near - far);
+  return [
+    f / aspect, 0, 0, 0,
+    0, f, 0, 0,
+    0, 0, (far + near) * nf, -1,
+    0, 0, (2 * far * near) * nf, 0
+  ];
+}
+
+function mat4LookAt(eye, target, up) {
+  let z0 = eye[0] - target[0], z1 = eye[1] - target[1], z2 = eye[2] - target[2];
+  let len = Math.hypot(z0, z1, z2);
+  if (len === 0) { z2 = 1; len = 1; }
+  z0 /= len; z1 /= len; z2 /= len;
+
+  let x0 = up[1]*z2 - up[2]*z1, x1 = up[2]*z0 - up[0]*z2, x2 = up[0]*z1 - up[1]*z0;
+  len = Math.hypot(x0, x1, x2);
+  if (len === 0) { x0 = 1; len = 1; }
+  x0 /= len; x1 /= len; x2 /= len;
+
+  let y0 = z1*x2 - z2*x1, y1 = z2*x0 - z0*x2, y2 = z0*x1 - z1*x0;
+
+  return [
+    x0, y0, z0, 0,
+    x1, y1, z1, 0,
+    x2, y2, z2, 0,
+    -(x0*eye[0] + x1*eye[1] + x2*eye[2]),
+    -(y0*eye[0] + y1*eye[1] + y2*eye[2]),
+    -(z0*eye[0] + z1*eye[1] + z2*eye[2]),
+    1
+  ];
+}
+
+function mat4MultiplyColMajor(a, b) {
+  const out = new Float32Array(16);
+  for (let c = 0; c < 4; c++) {
+    for (let r = 0; r < 4; r++) {
+      out[c * 4 + r] =
+        a[0 * 4 + r] * b[c * 4 + 0] +
+        a[1 * 4 + r] * b[c * 4 + 1] +
+        a[2 * 4 + r] * b[c * 4 + 2] +
+        a[3 * 4 + r] * b[c * 4 + 3];
+    }
+  }
+  return out;
+}
+
+function render3D(canvas) {
+  if (!canvas) return;
+  const ctxObj = initWebGL(canvas);
+  if (!ctxObj) return;
+
+  const { gl, pProgram, lProgram, pBuffer, lBuffer } = ctxObj;
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (w <= 0 || h <= 0) return;
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+
+  gl.viewport(0, 0, w, h);
+  gl.clearColor(0.04, 0.06, 0.10, 1.0);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+  // Projection matrix
+  const proj = mat4Perspective(45 * Math.PI / 180, w / h, 0.2, 500.0);
+
+  // Camera Orbit View Matrix
+  const cam = state.camera3d;
+  const cy = Math.cos(cam.yaw);
+  const sy = Math.sin(cam.yaw);
+  const cp = Math.cos(cam.pitch);
+  const sp = Math.sin(cam.pitch);
+
+  // Position relative to target
+  // In radar coordinate system: X = lateral, Y = forward, Z = vertical
+  const eye = [
+    cam.target[0] + cam.dist * cp * sy,
+    cam.target[1] - cam.dist * cp * cy,
+    cam.target[2] + cam.dist * sp
+  ];
+
+  const view = mat4LookAt(eye, cam.target, [0, 0, 1]);
+  const mvp = mat4MultiplyColMajor(proj, view);
+
+  // 1. Draw 3D Lines: Ground Grid & FOV Frustum
+  const lineVerts = [];
+  function pushLine(x1, y1, z1, x2, y2, z2, r, g, b, a) {
+    lineVerts.push(x1, y1, z1, r, g, b, a, x2, y2, z2, r, g, b, a);
+  }
+
+  // Ground Grid (meters)
+  const gMax = Math.min(state.maxRange, 120);
+  for (let x = -30; x <= 30; x += 5) {
+    pushLine(x, 0, 0, x, gMax, 0, 0.0, 0.4, 0.5, 0.15);
+  }
+  for (let y = 0; y <= gMax; y += 10) {
+    pushLine(-30, y, 0, 30, y, 0, 0.0, 0.4, 0.5, 0.15);
+  }
+
+  // Coordinate axes at origin
+  pushLine(0, 0, 0, 3, 0, 0, 1.0, 0.2, 0.2, 0.8); // X = Red
+  pushLine(0, 0, 0, 0, 5, 0, 0.0, 1.0, 0.5, 0.8); // Y = Green
+  pushLine(0, 0, 0, 0, 0, 3, 0.2, 0.5, 1.0, 0.8); // Z = Blue
+
+  // Radar Frustum lines
+  const hFov = (state.fovDeg / 2) * Math.PI / 180;
+  const fDist = Math.min(state.maxRange, 60);
+  const fx1 = -Math.sin(hFov) * fDist;
+  const fx2 = Math.sin(hFov) * fDist;
+  const fy = Math.cos(hFov) * fDist;
+  pushLine(0, 0, 0, fx1, fy, -2, 0.0, 0.9, 1.0, 0.4);
+  pushLine(0, 0, 0, fx2, fy, -2, 0.0, 0.9, 1.0, 0.4);
+  pushLine(0, 0, 0, fx1, fy, 4, 0.0, 0.9, 1.0, 0.4);
+  pushLine(0, 0, 0, fx2, fy, 4, 0.0, 0.9, 1.0, 0.4);
+  pushLine(fx1, fy, -2, fx2, fy, -2, 0.0, 0.9, 1.0, 0.25);
+  pushLine(fx1, fy, 4, fx2, fy, 4, 0.0, 0.9, 1.0, 0.25);
+
+  // Velocity vectors and 3D Bounding Boxes
+  if (state.currentFrame) {
+    // Clusters 3D bounding boxes
+    if (state.showClusters && state.currentFrame.clusters) {
+      for (const cl of state.currentFrame.clusters) {
+        const b = cl.bbox;
+        const cr = 0.7, cg = 0.15, cb = 1.0, ca = 0.5;
+        // 12 edges of cuboid
+        const corners = [
+          [b.min_x, b.min_y, b.min_z], [b.max_x, b.min_y, b.min_z],
+          [b.max_x, b.max_y, b.min_z], [b.min_x, b.max_y, b.min_z],
+          [b.min_x, b.min_y, b.max_z], [b.max_x, b.min_y, b.max_z],
+          [b.max_x, b.max_y, b.max_z], [b.min_x, b.max_y, b.max_z]
+        ];
+        const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+        for (const [e1, e2] of edges) {
+          pushLine(corners[e1][0], corners[e1][1], corners[e1][2],
+                   corners[e2][0], corners[e2][1], corners[e2][2], cr, cg, cb, ca);
+        }
+      }
+    }
+
+    // Velocity arrows in 3D
+    const pts = (state.currentFrame && state.currentFrame.points) ? state.currentFrame.points : [];
+    for (const p of pts) {
+      if (Math.abs(p.vel) > 0.1 && state.vectorScale > 0) {
+        const r = p.range > 0 ? p.range : 1.0;
+        const vx = p.vel * (p.x / r) * state.vectorScale * 0.8;
+        const vy = p.vel * (p.y / r) * state.vectorScale * 0.8;
+        const vz = p.vel * (p.z / r) * state.vectorScale * 0.8;
+        const vr = p.vel < 0 ? 0.0 : 1.0;
+        const vg = p.vel < 0 ? 0.95 : 0.7;
+        const vb = p.vel < 0 ? 1.0 : 0.0;
+        pushLine(p.x, p.y, p.z, p.x + vx, p.y + vy, p.z + vz, vr, vg, vb, 0.75);
+      }
+    }
+  }
+
+  // Draw Lines
+  gl.useProgram(lProgram);
+  gl.uniformMatrix4fv(gl.getUniformLocation(lProgram, 'u_mvp'), false, mvp);
+  gl.bindBuffer(gl.ARRAY_BUFFER, lBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lineVerts), gl.DYNAMIC_DRAW);
+
+  const lPosLoc = gl.getAttribLocation(lProgram, 'a_position');
+  const lColLoc = gl.getAttribLocation(lProgram, 'a_color');
+  gl.enableVertexAttribArray(lPosLoc);
+  gl.vertexAttribPointer(lPosLoc, 3, gl.FLOAT, false, 7 * 4, 0);
+  gl.enableVertexAttribArray(lColLoc);
+  gl.vertexAttribPointer(lColLoc, 4, gl.FLOAT, false, 7 * 4, 3 * 4);
+  gl.drawArrays(gl.LINES, 0, lineVerts.length / 7);
+
+  // 2. Draw 3D Points
+  const pointVerts = [];
+  function pushPoint(x, y, z, r, g, b, a, size) {
+    pointVerts.push(x, y, z, r, g, b, a, size);
+  }
+
+  // Draw History Points
+  const now = performance.now();
+  for (const hist of state.history) {
+    const age = (now - hist._receivedAt) / 1000.0;
+    const a = Math.max(0, 1.0 - (age / Math.max(state.persistenceTime, 0.01))) * 0.35;
+    if (a <= 0.01) continue;
+    for (const p of (hist.points || [])) {
+      if (!p.is_valid) continue;
+      const rgb = getPointRgb(p);
+      pushPoint(p.x, p.y, p.z, rgb[0], rgb[1], rgb[2], a, 6.0);
+    }
+  }
+
+  // Draw Current Frame Points
+  if (state.currentFrame) {
+    const pts = state.currentFrame.points || [];
+    for (const p of pts) {
+      const rgb = getPointRgb(p);
+      const isSel = (state.selectedPointId === p.id);
+      const pSize = isSel ? 16.0 : 9.0;
+      const alpha = isSel ? 1.0 : 0.95;
+      pushPoint(p.x, p.y, p.z, rgb[0], rgb[1], rgb[2], alpha, pSize);
+    }
+  }
+
+  if (pointVerts.length > 0) {
+    gl.useProgram(pProgram);
+    gl.uniformMatrix4fv(gl.getUniformLocation(pProgram, 'u_mvp'), false, mvp);
+    gl.bindBuffer(gl.ARRAY_BUFFER, pBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pointVerts), gl.DYNAMIC_DRAW);
+
+    const pPosLoc = gl.getAttribLocation(pProgram, 'a_position');
+    const pColLoc = gl.getAttribLocation(pProgram, 'a_color');
+    const pSizLoc = gl.getAttribLocation(pProgram, 'a_size');
+    gl.enableVertexAttribArray(pPosLoc);
+    gl.vertexAttribPointer(pPosLoc, 3, gl.FLOAT, false, 8 * 4, 0);
+    gl.enableVertexAttribArray(pColLoc);
+    gl.vertexAttribPointer(pColLoc, 4, gl.FLOAT, false, 8 * 4, 3 * 4);
+    gl.enableVertexAttribArray(pSizLoc);
+    gl.vertexAttribPointer(pSizLoc, 1, gl.FLOAT, false, 8 * 4, 7 * 4);
+
+    gl.drawArrays(gl.POINTS, 0, pointVerts.length / 8);
+  }
+}
+
+function getPointRgb(p) {
+  if (state.colorMode === 'velocity') {
+    if (p.vel < -0.1) return [0.0, 0.94, 1.0];
+    if (p.vel > 0.1) return [1.0, 0.72, 0.0];
+    return [0.0, 1.0, 0.53];
+  } else if (state.colorMode === 'elevation') {
+    const t = Math.max(0, Math.min((p.z + 1.0) / 4.0, 1.0));
+    return [t, 0.8 * (1.0 - t), 1.0 - t];
+  } else if (state.colorMode === 'range') {
+    const t = Math.min(p.range / state.maxRange, 1.0);
+    return [t, 1.0 - t * 0.5, 0.8];
+  }
+  return p.is_valid ? [0.0, 1.0, 0.53] : [1.0, 0.2, 0.4];
+}
+
+/* =============================================================================
+   Elevation Profile View (Side Profile Y vs Z)
+   ============================================================================= */
+function renderElevation(canvas) {
+  if (!canvas) return;
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (w <= 0 || h <= 0) return;
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w; canvas.height = h;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.clearRect(0, 0, w, h);
+
+  const marginL = 50, marginB = 35;
+  const plotW = w - marginL - 20;
+  const plotH = h - marginB - 20;
+
+  const yMax = state.maxRange;
+  const zMin = -3.0, zMax = 8.0;
+
+  function toScreen(y, z) {
+    const sx = marginL + (y / yMax) * plotW;
+    const sy = h - marginB - ((z - zMin) / (zMax - zMin)) * plotH;
+    return [sx, sy];
+  }
+
+  // Draw Grid
+  ctx.strokeStyle = 'rgba(0, 240, 255, 0.12)';
+  ctx.lineWidth = 1;
+  ctx.font = '10px monospace';
+  ctx.fillStyle = 'rgba(0, 240, 255, 0.4)';
+
+  // Z lines
+  for (let z = -2; z <= 8; z += 2) {
+    const [_, sy] = toScreen(0, z);
+    ctx.beginPath();
+    ctx.moveTo(marginL, sy);
+    ctx.lineTo(w - 20, sy);
+    ctx.stroke();
+    ctx.textAlign = 'right';
+    ctx.fillText(`${z}m`, marginL - 6, sy + 3);
+  }
+
+  // Y lines
+  const yStep = yMax <= 30 ? 5 : (yMax <= 80 ? 10 : 20);
+  for (let y = 0; y <= yMax; y += yStep) {
+    const [sx, _] = toScreen(y, 0);
+    ctx.beginPath();
+    ctx.moveTo(sx, 20);
+    ctx.lineTo(sx, h - marginB);
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillText(`${y}m`, sx, h - marginB + 14);
+  }
+
+  // Ground plane Z=0 highlight
+  const [_, groundY] = toScreen(0, 0);
+  ctx.strokeStyle = 'rgba(0, 255, 136, 0.4)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(marginL, groundY);
+  ctx.lineTo(w - 20, groundY);
+  ctx.stroke();
+
+  // Plot Points
+  if (state.currentFrame) {
+    const pts = state.currentFrame.points || [];
+    for (const p of pts) {
+      const [px, py] = toScreen(p.y, p.z);
+      ctx.fillStyle = getPointColor(p, 0.9);
+      ctx.beginPath();
+      ctx.arc(px, py, 4, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  }
+}
+
+/* =============================================================================
+   Range-Doppler Matrix View (Y vs Velocity)
+   ============================================================================= */
+function renderRangeDoppler(canvas) {
+  if (!canvas) return;
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (w <= 0 || h <= 0) return;
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w; canvas.height = h;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.clearRect(0, 0, w, h);
+
+  const marginL = 55, marginB = 35;
+  const plotW = w - marginL - 20;
+  const plotH = h - marginB - 20;
+
+  const yMax = state.maxRange;
+  const vMin = -30.0, vMax = 30.0;
+
+  function toScreen(y, v) {
+    const sx = marginL + (y / yMax) * plotW;
+    const sy = h - marginB - ((v - vMin) / (vMax - vMin)) * plotH;
+    return [sx, sy];
+  }
+
+  // Draw Grid
+  ctx.strokeStyle = 'rgba(0, 240, 255, 0.12)';
+  ctx.lineWidth = 1;
+  ctx.font = '10px monospace';
+  ctx.fillStyle = 'rgba(0, 240, 255, 0.4)';
+
+  // Velocity lines
+  for (let v = -25; v <= 25; v += 10) {
+    const [_, sy] = toScreen(0, v);
+    ctx.beginPath();
+    ctx.moveTo(marginL, sy);
+    ctx.lineTo(w - 20, sy);
+    ctx.stroke();
+    ctx.textAlign = 'right';
+    ctx.fillText(`${v > 0 ? '+' : ''}${v}m/s`, marginL - 6, sy + 3);
+  }
+
+  // Zero-Doppler Line
+  const [_, zeroY] = toScreen(0, 0);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(marginL, zeroY);
+  ctx.lineTo(w - 20, zeroY);
+  ctx.stroke();
+
+  // Range lines
+  const yStep = yMax <= 30 ? 5 : (yMax <= 80 ? 10 : 20);
+  for (let y = 0; y <= yMax; y += yStep) {
+    const [sx, _] = toScreen(y, 0);
+    ctx.beginPath();
+    ctx.moveTo(sx, 20);
+    ctx.lineTo(sx, h - marginB);
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillText(`${y}m`, sx, h - marginB + 14);
+  }
+
+  // Plot Points
+  if (state.currentFrame) {
+    const pts = state.currentFrame.points || [];
+    for (const p of pts) {
+      const [px, py] = toScreen(p.y, p.vel);
+      ctx.fillStyle = getPointColor(p, 0.9);
+      ctx.beginPath();
+      ctx.arc(px, py, 4.5, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  }
+}
+
+/* Live telemetry views. */
+const heatColors = ['#214da8', '#15994d', '#eadf51', '#ed8633', '#d52531'];
+const rangeMax = 4;
+const levelMin = -95;
+const levelMax = -20;
+const gapColor = '#39414d';
+let liveStreamKind = null;
+let lastCartesianView = 'dual';
+let lastAdcColumn = null;
+let rangeRenderPending = false;
+let rangeRaster = null;
+let rangeRasterSweep = null;
+let rangeRasterColumns = 0;
+
+function getRangeSweep() {
+  if (!getRangeSweep.model) {
+    getRangeSweep.model = new RangeSweep();
+    document.getElementById('rangeGradient').style.background =
+      `linear-gradient(to right, ${heatColors.join(', ')})`;
+  }
+  return getRangeSweep.model;
+}
+
+function followStream(kind) {
+  if (liveStreamKind === kind) return;
+  liveStreamKind = kind;
+  if (kind === 'frame' && ['plasma', 'adc'].includes(state.activeView)) {
+    switchView(lastCartesianView);
+  } else if (kind !== 'frame') {
+    switchView(kind);
+  }
+}
+
+function renderPlasma(data) {
+  document.getElementById('plasmaStatus').textContent =
+    'Diagnostic header only. Center frequency, DSP cycles and flags are test values.';
+  const fields = [
+    ['Version', data.version], ['Record bytes', data.bytes], ['Sequence', data.sequence],
+    ['Frame', data.frame], ['Subframe index / count', `${data.subframe_index} / ${data.subframes}`],
+    ['MSS time (µs)', data.timestamp_us], ['Producer drops', data.producer_drops],
+    ['Measured sections', data.sections], ['Test center frequency (kHz)', data.center_khz],
+    ['Test DSP cycles', data.dsp_cycles], ['Test flags', `0x${data.flags.toString(16)}`],
+  ];
+  const list = document.getElementById('plasmaFields');
+  list.replaceChildren();
+  for (const [label, value] of fields) {
+    const term = document.createElement('dt');
+    const detail = document.createElement('dd');
+    term.textContent = label;
+    detail.textContent = value;
+    list.append(term, detail);
+  }
+}
+
+function updateRangeStatus() {
+  if (!lastAdcColumn) return;
+  const column = lastAdcColumn;
+  const range = column.error || `Unambiguous range: ${column.max_range_m.toFixed(2)} m.`;
+  const gaps = `Estimated missing chirps: ${column.missing_chirps.toLocaleString()}.`;
+  const stateText = getRangeSweep().frozen ? 'Sweep paused; receiver is live.' : `Frame ${column.frame} · ${column.received_chirps}/${column.chirps} chirps.`;
+  document.getElementById('rangeStatus').textContent = `${stateText} ${gaps} ${range}`;
+}
+
+function receiveRangeColumn(column) {
+  lastAdcColumn = column;
+  const sweep = getRangeSweep();
+  if (!column.error) sweep.push(column);
+  updateRangeStatus();
+  if (!sweep.frozen && state.activeView === 'adc' && !rangeRenderPending) {
+    rangeRenderPending = true;
+    requestAnimationFrame(() => {
+      rangeRenderPending = false;
+      if (state.activeView === 'adc') renderRangeSweep();
+    });
+  }
+}
+
+function toggleRangePause() {
+  const sweep = getRangeSweep();
+  const paused = !sweep.frozen;
+  sweep.setPaused(paused);
+  const button = document.getElementById('btnRangePause');
+  button.textContent = paused ? 'Resume sweep' : 'Pause sweep';
+  button.setAttribute('aria-pressed', String(paused));
+  updateRangeStatus();
+  renderRangeSweep();
+}
+
+const heatPalette = Array.from({length: 256}, (_, i) => {
+  const t = i * (heatColors.length - 1) / 255;
+  const a = Math.min(heatColors.length - 2, Math.floor(t));
+  const mix = t - a;
+  const channels = [1, 3, 5].map(j =>
+    Math.round(parseInt(heatColors[a].slice(j, j + 2), 16) * (1 - mix) +
+               parseInt(heatColors[a + 1].slice(j, j + 2), 16) * mix));
+  return `rgb(${channels.join(',')})`;
+});
+
+function renderRangeSweep() {
+  const canvas = document.getElementById('rangeCanvas');
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (w < 100 || h < 85) return;
+  const sweep = getRangeSweep();
+  const visible = sweep.visible;
+  if (!rangeRaster) {
+    rangeRaster = document.createElement('canvas');
+    rangeRaster.width = 1500;
+    rangeRaster.height = 320;
+  }
+  const raster = rangeRaster.getContext('2d');
+  const rw = rangeRaster.width, rh = rangeRaster.height;
+  if (visible !== rangeRasterSweep) {
+    rangeRasterSweep = visible;
+    rangeRasterColumns = 0;
+    raster.fillStyle = gapColor;
+    raster.fillRect(0, 0, rw, rh);
+  }
+  for (; rangeRasterColumns < visible.columns.length; rangeRasterColumns++) {
+    const column = visible.columns[rangeRasterColumns];
+    const x = Math.round(column.x * rw / sweep.seconds);
+    const right = Math.min(rw, Math.round((column.x + column.period_s) * rw / sweep.seconds));
+    if (right <= x) continue;
+    for (let bin = 0; bin < column.dbfs.length; bin++) {
+      const low = Math.max(0, (bin - 0.5) * column.range_step_m);
+      const high = Math.min(rangeMax, column.max_range_m, (bin + 0.5) * column.range_step_m);
+      if (low >= high) break;
+      const y = rh - Math.round(high * rh / rangeMax);
+      const bottom = rh - Math.round(low * rh / rangeMax);
+      const level = (column.dbfs[bin] - levelMin) / (levelMax - levelMin);
+      raster.fillStyle = heatPalette[Math.round(255 * Math.max(0, Math.min(1, level)))];
+      raster.fillRect(x, y, right - x, bottom - y);
+    }
+  }
+
+  const ratio = window.devicePixelRatio || 1;
+  if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+    canvas.width = Math.round(w * ratio);
+    canvas.height = Math.round(h * ratio);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const left = 50, top = 10, width = w - left - 20, height = h - top - 42;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(rangeRaster, left, top, width, height);
+  ctx.strokeStyle = '#8d9bad';
+  ctx.strokeRect(left, top, width, height);
+  ctx.fillStyle = '#c3cedb';
+  ctx.font = '11px monospace';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'right';
+  for (let range = 0; range <= rangeMax; range++) {
+    ctx.fillText(`${range} m`, left - 7, top + height * (1 - range / rangeMax));
+  }
+  ctx.textAlign = 'center';
+  for (let seconds = 0; seconds <= sweep.seconds; seconds += 3) {
+    ctx.fillText(`${seconds} s`, left + width * seconds / sweep.seconds, top + height + 13);
+  }
+  ctx.fillText('Time in sweep', left + width / 2, h - 7);
+}
+
+/* =============================================================================
+   View Switching & Rendering Dispatcher
+   ============================================================================= */
+function switchView(viewName) {
+  state.activeView = viewName;
+  const telemetry = ['plasma', 'adc'].includes(viewName);
+  if (!telemetry) lastCartesianView = viewName;
+  document.getElementById('cartesianSidebar').style.display = telemetry ? 'none' : '';
+  document.getElementById('cartesianActions').style.display = telemetry ? 'none' : '';
+  document.getElementById('cartesianControls').style.display = telemetry ? 'none' : '';
+  document.querySelectorAll('.view-tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.view-pane').forEach(p => p.classList.remove('active'));
+
+  const tabIdx = ['dual', 'bev', '3d', 'elev', 'doppler', 'plasma', 'adc'].indexOf(viewName);
+  if (tabIdx >= 0) {
+    const tabs = document.querySelectorAll('.view-tab');
+    if (tabs[tabIdx]) tabs[tabIdx].classList.add('active');
+    const pane = document.getElementById(`pane-${viewName}`);
+    if (pane) pane.classList.add('active');
+  }
+
+  const tip = document.getElementById('pointTooltip');
+  if (tip) tip.style.display = 'none';
+
+  requestAnimationFrame(() => renderAllViews());
+}
+
+function renderAllViews() {
+  if (state.activeView === 'dual') {
+    renderBEV(document.getElementById('canvasBevDual'));
+    render3D(document.getElementById('canvas3dDual'));
+  } else if (state.activeView === 'bev') {
+    renderBEV(document.getElementById('canvasBevFull'));
+  } else if (state.activeView === '3d') {
+    render3D(document.getElementById('canvas3dFull'));
+  } else if (state.activeView === 'elev') {
+    renderElevation(document.getElementById('canvasElev'));
+  } else if (state.activeView === 'doppler') {
+    renderRangeDoppler(document.getElementById('canvasDoppler'));
+  } else if (state.activeView === 'adc') {
+    renderRangeSweep();
+  }
+}
+
+/* =============================================================================
+   BEV Interactive Mouse & Tooltip Controls
+   ============================================================================= */
+function attachBevControls(canvas) {
+  if (!canvas) return;
+
+  canvas.addEventListener('mousemove', (e) => {
+    if (!state.currentFrame || !state.currentFrame.points || state.currentFrame.points.length === 0) {
+      const tip = document.getElementById('pointTooltip');
+      if (tip) tip.style.display = 'none';
+      return;
+    }
+
+    const rect = canvas.getBoundingClientRect();
+    const mouseX = e.clientX - rect.left;
+    const mouseY = e.clientY - rect.top;
+
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (w <= 0 || h <= 0) return;
+    const originX = w / 2;
+    const originY = h - 35;
+    const scale = (h - 60) / state.maxRange;
+
+    let closestPoint = null;
+    let minDist = 15; // 15px radius
+
+    for (const p of state.currentFrame.points) {
+      const px = originX + p.x * scale;
+      const py = originY - p.y * scale;
+      const dist = Math.hypot(mouseX - px, mouseY - py);
+      if (dist < minDist) {
+        minDist = dist;
+        closestPoint = p;
+      }
+    }
+
+    const tip = document.getElementById('pointTooltip');
+    if (closestPoint && tip) {
+      canvas.style.cursor = 'pointer';
+      const wrapper = canvas.closest('.viewports-wrapper');
+      const wRect = wrapper ? wrapper.getBoundingClientRect() : rect;
+      tip.style.display = 'block';
+      tip.style.left = `${e.clientX - wRect.left + 12}px`;
+      tip.style.top = `${e.clientY - wRect.top + 12}px`;
+      const vDir = closestPoint.vel < -0.1 ? '← APP' : (closestPoint.vel > 0.1 ? '→ REC' : 'STAT');
+      tip.innerHTML = `
+        <div style="font-weight:bold; color:var(--cyan); margin-bottom:2px;">Target #${closestPoint.id}</div>
+        <div>Pos: (${closestPoint.x.toFixed(2)}m, ${closestPoint.y.toFixed(2)}m, ${closestPoint.z.toFixed(2)}m)</div>
+        <div>Range: ${closestPoint.range.toFixed(2)}m | Az: ${closestPoint.azimuth.toFixed(1)}°</div>
+        <div>Velocity: ${closestPoint.vel.toFixed(2)} m/s (${vDir})</div>
+      `;
+    } else {
+      canvas.style.cursor = 'crosshair';
+      if (tip) tip.style.display = 'none';
+    }
+  });
+
+  canvas.addEventListener('mouseleave', () => {
+    const tip = document.getElementById('pointTooltip');
+    if (tip) tip.style.display = 'none';
+  });
+
+  canvas.addEventListener('click', (e) => {
+    if (!state.currentFrame || !state.currentFrame.points) return;
+    const rect = canvas.getBoundingClientRect();
+    const mouseX = e.clientX - rect.left;
+    const mouseY = e.clientY - rect.top;
+
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (w <= 0 || h <= 0) return;
+    const originX = w / 2;
+    const originY = h - 35;
+    const scale = (h - 60) / state.maxRange;
+
+    let closestPoint = null;
+    let minDist = 15;
+
+    for (const p of state.currentFrame.points) {
+      const px = originX + p.x * scale;
+      const py = originY - p.y * scale;
+      const dist = Math.hypot(mouseX - px, mouseY - py);
+      if (dist < minDist) {
+        minDist = dist;
+        closestPoint = p;
+      }
+    }
+
+    if (closestPoint) {
+      selectPoint(closestPoint.id);
+    } else {
+      selectPoint(null);
+    }
+  });
+}
+
+/* =============================================================================
+   3D Camera Mouse & Orbit Controls
+   ============================================================================= */
+let is3dMouseListenersAttached = false;
+
+function initGlobal3dMouseListeners() {
+  if (is3dMouseListenersAttached) return;
+  is3dMouseListenersAttached = true;
+
+  window.addEventListener('mousemove', (e) => {
+    if (!state.camera3d.isDragging) return;
+    const dx = e.clientX - state.camera3d.lastMouseX;
+    const dy = e.clientY - state.camera3d.lastMouseY;
+    state.camera3d.lastMouseX = e.clientX;
+    state.camera3d.lastMouseY = e.clientY;
+
+    if (state.camera3d.dragButton === 0 && !e.shiftKey) {
+      // Orbit Rotate
+      state.camera3d.yaw += dx * 0.008;
+      state.camera3d.pitch = Math.max(0.05, Math.min(Math.PI / 2 - 0.05, state.camera3d.pitch + dy * 0.008));
+    } else {
+      // Pan
+      const panSpeed = state.camera3d.dist * 0.0015;
+      state.camera3d.target[0] -= dx * panSpeed * Math.cos(state.camera3d.yaw);
+      state.camera3d.target[1] -= dx * panSpeed * Math.sin(state.camera3d.yaw);
+      state.camera3d.target[2] += dy * panSpeed;
+    }
+    renderAllViews();
+  });
+
+  window.addEventListener('mouseup', () => {
+    state.camera3d.isDragging = false;
+  });
+}
+
+function attach3dControls(canvas) {
+  if (!canvas) return;
+  initGlobal3dMouseListeners();
+
+  canvas.addEventListener('mousedown', (e) => {
+    state.camera3d.isDragging = true;
+    state.camera3d.dragButton = e.button;
+    state.camera3d.lastMouseX = e.clientX;
+    state.camera3d.lastMouseY = e.clientY;
+  });
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    state.camera3d.dist = Math.max(2.0, Math.min(250.0, state.camera3d.dist * (1.0 + e.deltaY * 0.0012)));
+    renderAllViews();
+  }, { passive: false });
+}
+
+function reset3dCamera() {
+  state.camera3d.yaw = 0.0;
+  state.camera3d.pitch = 0.55;
+  state.camera3d.dist = 35.0;
+  state.camera3d.target = [0, 20, 0];
+  renderAllViews();
+}
+
+function clearTrails() {
+  state.history = [];
+  renderAllViews();
+}
+
+/* =============================================================================
+   Toolbar and Control Handlers
+   ============================================================================= */
+function setMode(mode) {
+  state.mode = mode;
+  updateModeButtons(mode);
+  sendWsMessage({ type: 'set_mode', mode: mode });
+  if (mode === 'sim') {
+    updateConnectionStatus('SIMULATING', 'sim');
+  } else if (mode === 'live') {
+    updateConnectionStatus('CONNECTING...', '');
+  } else {
+    updateConnectionStatus(mode.toUpperCase() + ' REPLAY', 'sim');
+  }
+}
+
+function updateModeButtons(mode) {
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+  const btnMap = { live: 'btnModeLive', sim: 'btnModeSim', pcap: 'btnModePcap', csv: 'btnModeCsv' };
+  const btn = document.getElementById(btnMap[mode]);
+  if (btn) btn.classList.add('active');
+}
+
+function updateRangeMax(val) {
+  state.maxRange = parseFloat(val);
+  document.getElementById('valRangeMax').textContent = `${val}m`;
+  renderAllViews();
+}
+
+function updateFov(val) {
+  state.fovDeg = parseFloat(val);
+  document.getElementById('valFov').textContent = `${val}°`;
+  renderAllViews();
+}
+
+function updatePersist(val) {
+  state.persistenceTime = parseFloat(val);
+  document.getElementById('valPersist').textContent = `${parseFloat(val).toFixed(1)}s`;
+}
+
+function updateVectorScale(val) {
+  state.vectorScale = parseFloat(val);
+  document.getElementById('valVector').textContent = `${parseFloat(val).toFixed(1)}x`;
+  renderAllViews();
+}
+
+function updateColorMode(val) {
+  state.colorMode = val;
+  renderAllViews();
+}
+
+function toggleClusters(val) {
+  state.showClusters = val;
+  renderAllViews();
+}
+
+function toggleSweep(val) {
+  state.showSweep = val;
+  renderAllViews();
+}
+
+function toggleCsvRecording() {
+  sendWsMessage({ type: 'toggle_recording' });
+}
+
+function setRecordingState(isRec) {
+  state.isRecording = isRec;
+  const btn = document.getElementById('btnRecordCsv');
+  if (isRec) {
+    btn.classList.add('recording');
+    btn.textContent = '■ STOP REC';
+  } else {
+    btn.classList.remove('recording');
+    btn.textContent = '● REC CSV';
+  }
+}
+
+function playbackAction(action, val) {
+  if (action === 'play_pause') {
+    state.isPaused = !state.isPaused;
+    document.getElementById('btnPlayPause').textContent = state.isPaused ? '▶ PLAY' : '❚❚ PAUSE';
+    sendWsMessage({ type: 'playback', action: state.isPaused ? 'pause' : 'resume' });
+  } else if (action === 'prev') {
+    state.isPaused = true;
+    document.getElementById('btnPlayPause').textContent = '▶ PLAY';
+    sendWsMessage({ type: 'playback', action: 'prev' });
+  } else if (action === 'next') {
+    state.isPaused = true;
+    document.getElementById('btnPlayPause').textContent = '▶ PLAY';
+    sendWsMessage({ type: 'playback', action: 'next' });
+  } else {
+    sendWsMessage({ type: 'playback', action: action, value: val });
+  }
+}
+
+function saveSnapshot() {
+  let activeCanvas = null;
+  if (state.activeView === 'dual') activeCanvas = document.getElementById('canvasBevDual');
+  else if (state.activeView === 'bev') activeCanvas = document.getElementById('canvasBevFull');
+  else if (state.activeView === '3d') activeCanvas = document.getElementById('canvas3dFull');
+  else if (state.activeView === 'elev') activeCanvas = document.getElementById('canvasElev');
+  else if (state.activeView === 'doppler') activeCanvas = document.getElementById('canvasDoppler');
+
+  if (activeCanvas) {
+    try {
+      const link = document.createElement('a');
+      link.download = `radar_snapshot_frame_${state.currentFrame ? state.currentFrame.frame_idx : 0}_${state.activeView}.png`;
+      link.href = activeCanvas.toDataURL('image/png');
+      link.click();
+    } catch (e) {
+      console.warn('Snapshot capture failed:', e);
+    }
+  }
+}
+
+// Window Resize & Loop
+window.addEventListener('resize', () => {
+  renderAllViews();
+});
+
+// Animation Sweep Loop (60 FPS)
+function animLoop() {
+  if (state.showSweep) {
+    state.sweepAngle = (state.sweepAngle + 0.035) % (Math.PI * 2);
+  }
+  if (state.activeView === 'dual') {
+    renderBEV(document.getElementById('canvasBevDual'));
+    render3D(document.getElementById('canvas3dDual'));
+  } else if (state.activeView === 'bev') {
+    renderBEV(document.getElementById('canvasBevFull'));
+  } else if (state.activeView === '3d') {
+    render3D(document.getElementById('canvas3dFull'));
+  }
+  requestAnimationFrame(animLoop);
+}
+
+// Startup
+
+/* =============================================================================
+   Client-Side Cartesian Demo Stream (for direct file:/// preview without backend)
+   ============================================================================= */
+let demoAngle = 0;
+function toggleClientDemo() {
+  state.clientDemoActive = !state.clientDemoActive;
+  const btn = document.getElementById('btnClientDemo');
+  if (state.clientDemoActive) {
+    if (btn) btn.classList.add('active');
+    updateConnectionStatus('CLIENT DEMO', 'sim');
+    startClientDemo();
+  } else {
+    if (btn) btn.classList.remove('active');
+    if (state.clientDemoTimer) clearInterval(state.clientDemoTimer);
+    updateConnectionStatus(state.ws && state.ws.readyState === 1 ? 'CONNECTED' : 'DISCONNECTED', state.ws && state.ws.readyState === 1 ? 'connected' : '');
+  }
+}
+
+function startClientDemo() {
+  if (state.clientDemoTimer) clearInterval(state.clientDemoTimer);
+  state.clientDemoTimer = setInterval(() => {
+    if (!state.clientDemoActive) return;
+    demoAngle += 0.05;
+    const fIdx = (state.currentFrame ? state.currentFrame.frame_idx : 0) + 1;
+    const pts = [];
+    
+    // 1. Approaching vehicle target (center lane)
+    const vehY = 45.0 - (demoAngle * 4.0) % 35.0;
+    pts.push({ id: 0, x: -1.2, y: vehY, z: 0.5, vel: -12.5, range: Math.hypot(-1.2, vehY, 0.5), azimuth: Math.atan2(-1.2, vehY)*180/Math.PI, elevation: 0.8, is_valid: true, issues: [] });
+    pts.push({ id: 1, x: -0.8, y: vehY + 1.2, z: 0.7, vel: -12.4, range: Math.hypot(-0.8, vehY+1.2, 0.7), azimuth: Math.atan2(-0.8, vehY+1.2)*180/Math.PI, elevation: 1.0, is_valid: true, issues: [] });
+    pts.push({ id: 2, x: -1.5, y: vehY - 0.8, z: 0.4, vel: -12.6, range: Math.hypot(-1.5, vehY-0.8, 0.4), azimuth: Math.atan2(-1.5, vehY-0.8)*180/Math.PI, elevation: 0.6, is_valid: true, issues: [] });
+
+    // 2. Receding target (right lane)
+    const recY = 15.0 + (demoAngle * 3.2) % 40.0;
+    pts.push({ id: 3, x: 3.5, y: recY, z: 0.6, vel: 8.8, range: Math.hypot(3.5, recY, 0.6), azimuth: Math.atan2(3.5, recY)*180/Math.PI, elevation: 0.9, is_valid: true, issues: [] });
+    pts.push({ id: 4, x: 3.8, y: recY + 1.0, z: 0.8, vel: 8.7, range: Math.hypot(3.8, recY+1.0, 0.8), azimuth: Math.atan2(3.8, recY+1.0)*180/Math.PI, elevation: 1.2, is_valid: true, issues: [] });
+
+    // 3. Stationary roadside pole/obstacle
+    pts.push({ id: 5, x: 5.5, y: 22.0, z: 1.8, vel: 0.0, range: Math.hypot(5.5, 22.0, 1.8), azimuth: Math.atan2(5.5, 22.0)*180/Math.PI, elevation: 4.6, is_valid: true, issues: [] });
+
+    // 4. Pedestrian on left sidewalk
+    const pedX = -4.0 + Math.sin(demoAngle * 0.8) * 0.4;
+    const pedY = 18.0 + Math.cos(demoAngle * 0.8) * 1.5;
+    pts.push({ id: 6, x: pedX, y: pedY, z: 0.9, vel: -1.2, range: Math.hypot(pedX, pedY, 0.9), azimuth: Math.atan2(pedX, pedY)*180/Math.PI, elevation: 2.7, is_valid: true, issues: [] });
+
+    const ranges = pts.map(p => p.range);
+    const vels = pts.map(p => p.vel);
+    const demoFrame = {
+      frame_idx: fIdx,
+      points: pts,
+      clusters: [
+        { cluster_id: 1, class: 'Vehicle (Approaching)', point_count: 3, centroid: {x: -1.17, y: vehY+0.13, z: 0.53}, bbox: {min_x: -1.8, max_x: -0.5, min_y: vehY-1.0, max_y: vehY+1.5, min_z: 0.2, max_z: 0.9, dx: 1.3, dy: 2.5, dz: 0.7}, avg_velocity: -12.5, range: vehY+0.13, point_ids: [0, 1, 2] },
+        { cluster_id: 2, class: 'Vehicle (Receding)', point_count: 2, centroid: {x: 3.65, y: recY+0.5, z: 0.7}, bbox: {min_x: 3.2, max_x: 4.1, min_y: recY-0.2, max_y: recY+1.2, min_z: 0.4, max_z: 1.0, dx: 0.9, dy: 1.4, dz: 0.6}, avg_velocity: 8.75, range: recY+0.5, point_ids: [3, 4] },
+        { cluster_id: 3, class: 'Stationary Obstacle', point_count: 1, centroid: {x: 5.5, y: 22.0, z: 1.8}, bbox: {min_x: 5.2, max_x: 5.8, min_y: 21.7, max_y: 22.3, min_z: 1.5, max_z: 2.1, dx: 0.6, dy: 0.6, dz: 0.6}, avg_velocity: 0.0, range: 22.7, point_ids: [5] }
+      ],
+      analytics: {
+        min_range: Math.min(...ranges),
+        max_range: Math.max(...ranges),
+        avg_range: ranges.reduce((a, b) => a + b, 0) / ranges.length,
+        min_vel: Math.min(...vels),
+        max_vel: Math.max(...vels),
+        max_approach_speed: 12.6,
+        max_recede_speed: 8.8,
+        valid_ratio: 100,
+        cluster_count: 3
+      }
+    };
+    processIncomingFrame(demoFrame);
+  }, 50); // 20 FPS
+}
+
+function promptServerConfig() {
+  if (typeof prompt === 'undefined') return;
+  const current = state.customServerHost || (window.location && window.location.host) || '127.0.0.1:8080';
+  const input = prompt('Enter Radar WebSocket Server Host & Port (e.g. 127.0.0.1:8080 or 192.168.1.10:8080):', current);
+  if (input !== null && input.trim() !== '') {
+    state.customServerHost = input.trim();
+    if (typeof localStorage !== 'undefined' && localStorage.setItem) {
+      localStorage.setItem('radar_ws_target', state.customServerHost);
+    }
+    if (state.ws) {
+      try { state.ws.close(); } catch(e){}
+    }
+    initWebSocket();
+  }
+}
+
+window.addEventListener('load', () => {
+  attachBevControls(document.getElementById('canvasBevDual'));
+  attachBevControls(document.getElementById('canvasBevFull'));
+  attach3dControls(document.getElementById('canvas3dDual'));
+  attach3dControls(document.getElementById('canvas3dFull'));
+  initWebSocket();
+  const adcConfigFile = document.getElementById('adcConfigFile');
+  if (adcConfigFile) {
+    adcConfigFile.addEventListener('change', () => uploadAdcConfig(adcConfigFile.files[0]));
+  }
+  renderAllViews();
+
+  // Keyboard Shortcuts: Space (pause), 1-5 (views), R (reset 3d), F (fit), C (clear trails), S (snapshot)
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        playbackAction('play_pause');
+      } else if (e.key === '1') { switchView('dual'); }
+      else if (e.key === '2') { switchView('bev'); }
+      else if (e.key === '3') { switchView('3d'); }
+      else if (e.key === '4') { switchView('elev'); }
+      else if (e.key === '5') { switchView('doppler'); }
+      else if (e.key === 'r' || e.key === 'R') { reset3dCamera(); }
+      else if (e.key === 'c' || e.key === 'C') { clearTrails(); }
+      else if (e.key === 's' || e.key === 'S') { saveSnapshot(); }
+    });
+  }
+
+  animLoop();
+});
+</script>
+</body>
+</html>

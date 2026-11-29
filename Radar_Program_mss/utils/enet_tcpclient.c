@@ -33,6 +33,8 @@
 /* ========================================================================== */
 /*                             Include Files                                  */
 /* ========================================================================== */
+#include "FreeRTOS.h"
+#include "task.h"
 #include <string.h>
 #include <stdio.h>
 #include <kernel/dpl/SemaphoreP.h>
@@ -42,6 +44,7 @@
 #include "lwip/sys.h"
 #include "lwip/api.h"
 #include "enet_apputils.h"
+#include "enet/adcbuf_enet.h"
 #include "enet/enet_stream_mode.h"
 #include "enet/plasma_enet_test.h"
 
@@ -77,10 +80,11 @@ extern MmwDemo_enetStreamObjData gEnetStreamObjData;
 
 /* Match the previous ENET_PLASMA_TEST_MODE=0 startup behavior. */
 static volatile uint8_t sEnetStreamMode = ENET_STREAM_MODE_CARTESIAN;
+static volatile uint8_t sEnetStreamPath = ENET_STREAM_PATH_BOTH;
 
 void AppTcp_setStreamMode(uint8_t mode)
 {
-    if (mode <= ENET_STREAM_MODE_TEST)
+    if (mode <= ENET_STREAM_MODE_ADCBUF)
     {
         sEnetStreamMode = mode;
     }
@@ -91,89 +95,193 @@ uint8_t AppTcp_getStreamMode(void)
     return sEnetStreamMode;
 }
 
+void AppTcp_setStreamPath(uint8_t path)
+{
+    if (path <= ENET_STREAM_PATH_BOTH)
+    {
+        sEnetStreamPath = path;
+    }
+}
+
+uint8_t AppTcp_getStreamPath(void)
+{
+    return sEnetStreamPath;
+}
+
+bool AppTcp_isEthernetEnabled(void)
+{
+    return sEnetStreamPath != ENET_STREAM_PATH_LVDS;
+}
+
+bool AppTcp_isLvdsEnabled(void)
+{
+    return sEnetStreamPath != ENET_STREAM_PATH_ETHERNET;
+}
+
 /* ========================================================================== */
 /*                          Function Definitions                              */
 /* ========================================================================== */
 
+/* One producer and one consumer on the MSS R5F. Each counter has one writer.
+ * Snapshot disables task switching while the CLI copies all counters. */
+volatile EnetStreamStats gEnetStats = {0};
+void AppTcp_getStats(EnetStreamStats *out)
+{
+    taskENTER_CRITICAL();
+    *out = gEnetStats;
+    taskEXIT_CRITICAL();
+}
+
+/* Preserve the Cartesian wire format without a large task-stack allocation. */
+static uint8_t sTxFrame[6U + sizeof(gEnetStreamObjData.objData)];
+#ifdef ENET_STREAM
+static uint8_t sAdcBatch[ADC_ENET_BATCH_RECORDS * ADC_ENET_RECORD_MAX_BYTES]
+    __attribute__((aligned(128), section(".bss.dss_l3")));
+#endif
+
 static void AppTcp_simpleclient(void *pArg)
 {
     struct netconn *pConn = NULL;
-    err_t err = ERR_OK, connectError = ERR_OK;
-
-    const enum netconn_type connType = NETCONN_TCP;
-
-    /* Create a new connection identifier. */
-    pConn = netconn_new(connType);
-
-    if (pConn != NULL)
+    bool rawConnection = false;
+    (void)pArg;
+    SemaphoreP_pend(&gMmwMssMCB.enetCfg.EnetCfgDoneSemHandle,
+                    SystemP_WAIT_FOREVER);
+    for (;;)
     {
-        SemaphoreP_pend(&gMmwMssMCB.enetCfg.EnetCfgDoneSemHandle, SystemP_WAIT_FOREVER);
-
-        connectError = netconn_connect(pConn, &gMmwMssMCB.enetCfg.remoteIp, HOST_SERVER_PORT);
-
-        if (connectError != ERR_OK)
+        if (!AppTcp_isEthernetEnabled())
         {
-            netconn_close(pConn);
-            DebugP_log("Connection with the server isn't established\r\n");
+            if (pConn != NULL)
+            {
+                netconn_delete(pConn);
+                pConn = NULL;
+            }
+            ClockP_usleep(100000U);
+            continue;
+        }
+
+        const uint8_t mode = AppTcp_getStreamMode();
+        const bool rawAdc = mode == ENET_STREAM_MODE_ADCBUF;
+
+        /* The PC can choose a decoder per connection when entering/leaving ADC mode. */
+        if (pConn != NULL && rawConnection != rawAdc)
+        {
+            netconn_delete(pConn);
+            pConn = NULL;
+        }
+
+        if (pConn == NULL)
+        {
+            pConn = netconn_new(NETCONN_TCP);
+            if ((pConn == NULL) ||
+                (netconn_connect(pConn, &gMmwMssMCB.enetCfg.remoteIp,
+                                 HOST_SERVER_PORT) != ERR_OK))
+            {
+                gEnetStats.connectFailed++;
+                if (pConn != NULL) netconn_delete(pConn);
+                pConn = NULL;
+                ClockP_usleep(500000U);
+            }
+            rawConnection = rawAdc;
+            continue;
+        }
+
+        err_t err;
+        size_t written = 0U;
+        size_t expected;
+        if (rawAdc)
+        {
+            if (gEnetStreamObjData.ready != 0U)
+            {
+                gEnetStreamObjData.ready = 0U;
+                ++gEnetStats.sendFailed;
+            }
+            size_t batchBytes = 0U;
+            uint32_t batchRecords = 0U;
+            while (batchRecords < ADC_ENET_BATCH_RECORDS)
+            {
+                size_t recordBytes;
+                const void *record = AdcEnet_peek(&recordBytes);
+                if (record == NULL)
+                    break;
+                if (batchBytes + recordBytes > sizeof(sAdcBatch))
+                    break;
+                memcpy(sAdcBatch + batchBytes, record, recordBytes);
+                batchBytes += recordBytes;
+                ++batchRecords;
+                AdcEnet_release();
+            }
+            if (batchRecords == 0U)
+            {
+                SemaphoreP_pend(&objDataSemaphoreHandle, SystemP_WAIT_FOREVER);
+                continue;
+            }
+            expected = batchBytes;
+            /* Wait for send space in this task while ADC capture runs separately. */
+            AdcEnet_recordWriteStart(batchRecords);
+            err = netconn_write(pConn, sAdcBatch, expected, NETCONN_COPY);
+            written = (err == ERR_OK) ? expected : 0U;
+            AdcEnet_recordWriteResult(err == ERR_OK, batchRecords);
         }
         else
         {
-            DebugP_log("Connection with the server is established\r\n");
-
-            while(1)
+            AdcEnet_discardPending();
+            if (gEnetStreamObjData.ready == 0U)
             {
-                /* Pending on the semaphore: Waiting for events to be received */
-                SemaphoreP_pend (&objDataSemaphoreHandle, SystemP_WAIT_FOREVER);
-
-                if (AppTcp_getStreamMode() == ENET_STREAM_MODE_TEST)
-                {
-                    err = PlasmaEnet_sendTestRecord(pConn);
-                    gEnetStreamObjData.ready = 0;
-                    if (err != ERR_OK)
-                    {
-                        DebugP_logInfo("Plasma test write failed: %d (%s)\n",
-                                err, lwip_strerr(err));
-                    }
-                    continue;
-                }
-                uint32_t numObj = gEnetStreamObjData.numObj;
-                uint32_t len = sizeof(DPIF_PointCloudCartesian) * numObj;
-                if (numObj == 0)
-                {
-                    gEnetStreamObjData.ready = 0;
-                    continue;
-                }
-                do {
-                err = netconn_write(pConn,
-                                    &(gEnetStreamObjData.numObj),
-                                    sizeof(uint32_t) + 2,
-                                    NETCONN_COPY);   // 🔴 REMOVE DONTBLOCK
-
-                if (err == ERR_MEM)
-                {
-                    /* lwIP buffer full → wait and retry */
-                    ClockP_usleep(2000);
-                }
-            } while (err == ERR_MEM);
-            if (err != ERR_OK)
-            {
-                DebugP_log("write header failed: %s\n", lwip_strerr(err));
-                gEnetStreamObjData.ready = 0;
-                continue;
-            }            
-                 
-            err = netconn_write(pConn,
-                                gEnetStreamObjData.objData,
-                                len,
-                                NETCONN_COPY); //DONTBLOCK ADDED         
-            if (err != ERR_OK)
-            {
-                    DebugP_logInfo("WRITE DATA FAIL: %d (%s)\n", err, lwip_strerr(err));
-                gEnetStreamObjData.ready = 0;
-                ClockP_usleep(1000);   // ADDED
+                SemaphoreP_pend(&objDataSemaphoreHandle, SystemP_WAIT_FOREVER);
                 continue;
             }
-            gEnetStreamObjData.ready = 0;
+            if (mode == ENET_STREAM_MODE_TEST)
+            {
+                expected = PlasmaEnet_testRecordBytes();
+                err = PlasmaEnet_sendTestRecord(pConn, &written);
+            }
+            else
+            {
+                const uint32_t numObj = gEnetStreamObjData.numObj;
+                if (numObj == 0U)
+                {
+                    gEnetStats.skippedEmpty++;
+                    gEnetStreamObjData.ready = 0U;
+                    continue;
+                }
+                if (numObj > sizeof(gEnetStreamObjData.objData) /
+                             sizeof(DPIF_PointCloudCartesian))
+                {
+                    gEnetStats.sendFailed++;
+                    gEnetStreamObjData.ready = 0U;
+                    continue;
+                }
+                expected = 6U + sizeof(DPIF_PointCloudCartesian) * numObj;
+                memcpy(sTxFrame, &numObj, 4U);
+                memcpy(sTxFrame + 4U, &gEnetStreamObjData.dummy, 2U);
+                memcpy(sTxFrame + 6U, gEnetStreamObjData.objData, expected - 6U);
+                err = netconn_write_partly(pConn, sTxFrame, expected,
+                                           NETCONN_COPY | NETCONN_DONTBLOCK, &written);
+            }
+            gEnetStreamObjData.ready = 0U;
+        }
+        /* The nonblocking modes can drop on backpressure before sending bytes.
+         * A partial record requires a fresh TCP stream. A failed ADC write
+         * also requires a fresh stream because its byte count is unknown. */
+        if ((err == ERR_OK) && (written == expected))
+        {
+            if (!rawAdc)
+                ++gEnetStats.sent;
+        }
+        else
+        {
+            const bool backpressure = err == ERR_MEM || err == ERR_WOULDBLOCK ||
+                                      (err == ERR_OK && written < expected);
+            if (!rawAdc)
+            {
+                ++gEnetStats.sendFailed;
+                if (backpressure) ++gEnetStats.backpressureDrops;
+                if (written != 0U) ++gEnetStats.partialWrites;
+            }
+            if (rawAdc || written != 0U || !backpressure)
+            {
+                netconn_delete(pConn);
+                pConn = NULL;
             }
         }
     }

@@ -81,6 +81,7 @@ MSS_SDK_SRCS := \
     $(MMWAVE_AWR294X_DFP_INSTALL_PATH)/ti/control/mmwavelink/src/rl_sensor.c
 
 MSS_SRCS := $(wildcard $(MSS_DIR)/mss/*.c) $(wildcard $(MSS_DIR)/utils/*.c) $(wildcard $(MSS_DIR)/plasma/*.c) \
+            $(wildcard $(MSS_DIR)/enet/*.c) \
             $(addprefix $(MSS_GEN)/,$(GEN_SRCS)) $(MSS_SDK_SRCS)
 
 MSS_CMDS := $(MSS_DIR)/r5f_linker_BU.cmd $(MSS_DIR)/mss/mmw_mss_linker.cmd

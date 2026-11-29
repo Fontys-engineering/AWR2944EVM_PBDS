@@ -1,16 +1,40 @@
+#include <string.h>
 #include <plasma_types.h>
+#include <kernel/dpl/ClockP.h>
 #include "plasma_enet_test.h"
+#include "enet_stream_mode.h"
 
-err_t PlasmaEnet_sendTestRecord(struct netconn *conn)
+static Plasma_Record sTestRecord;
+static uint32_t sSequence;
+
+void PlasmaEnet_prepareTestRecord(uint32_t frame, uint8_t subframe, uint8_t count)
 {
-    static const uint8_t testData[sizeof(Plasma_Record)] = {
-        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
-        0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
-        0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
-        0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F,
-        0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27,
-        0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F
-    };
+    memset(&sTestRecord, 0, sizeof(sTestRecord)); /* Clear the record before filling it. */
+    sTestRecord.magic = PLASMA_RECORD_MAGIC;
+    sTestRecord.version = PLASMA_RECORD_VERSION;
+    sTestRecord.headerBytes = sizeof(sTestRecord); /* 48 bytes */
+    sTestRecord.totalBytes = sizeof(sTestRecord); /* 48 bytes */
+    sTestRecord.seq = sSequence++; /* Increment on each preparation. */
+    sTestRecord.frameNumber = frame; /* producer */
+    sTestRecord.timestampUs = ClockP_getTimeUsec();
+    sTestRecord.subFrameIdx = subframe; /* producer */
+    sTestRecord.numSubFrames = count; /* producer */
+    sTestRecord.numSections = 0U; /* Header-only record. */
 
-    return netconn_write(conn, testData, sizeof(testData), NETCONN_COPY);
+    sTestRecord.fCenterKHz = 79000000U; /* Dummy chirp center frequency (79 GHz). */
+    sTestRecord.dspCycles = 12345U; /* Dummy DSP cycle count. */
+    sTestRecord.flags = PLASMA_FLAG_VALID; /* Dummy status flag for decoder testing. */
+}
+
+size_t PlasmaEnet_testRecordBytes(void) { return sizeof(sTestRecord); }
+
+err_t PlasmaEnet_sendTestRecord(struct netconn *conn, size_t *written)
+{
+    EnetStreamStats stats;
+    AppTcp_getStats(&stats);
+
+    /* Network write failures are tracked separately by enetStats. */
+    sTestRecord.dropCount = stats.droppedBusy + stats.droppedSize;
+    return netconn_write_partly(conn, &sTestRecord, sizeof(sTestRecord),
+                               NETCONN_COPY | NETCONN_DONTBLOCK, written);
 }
