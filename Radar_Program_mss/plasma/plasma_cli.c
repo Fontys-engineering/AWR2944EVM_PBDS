@@ -28,13 +28,15 @@
  */
 
 #include <stdlib.h>
+#include <string.h>
 #include <ti/demo/awr294x/mmw/mss/mmw_mss.h>
 
 #include <plasma/plasma_cli.h>
 #include <plasma/plasma_mss.h>
+#include <plasma/plasma_proc.h>
 
 /* bump UP as commands are added */
-#define PLASMA_CLI_NUM_CMDS 3U
+#define PLASMA_CLI_NUM_CMDS 5U
 
 #define PLASMA_CLI_MAX_SUBFRAMES 4
 #define PLASMA_CLI_MAX_PHASE_BINS 7U
@@ -50,6 +52,97 @@ static int32_t PlasmaCli_stats(int32_t argc, char *argv[]) {
             gPlasmaCfg.outputMask);
   CLI_write("plasmaCalib: rangeOffset=%.4fm phaseOffset=%.4frad\n",
             gPlasmaCfg.rangeOffsetM, gPlasmaCfg.phaseOffsetRad);
+
+  /* MSS PoC results (plasma_proc.c), copied once so the print is consistent */
+  {
+    PlasmaProc_Cfg c = gPlasmaProcCfg;
+    PlasmaProc_Result r = gPlasmaProcRes;
+    const char *name[PLASMA_PEAK_COUNT] = {"flange", "plasma", "wall"};
+    uint32_t i;
+
+    CLI_write("plasmaGeom: set=%d flange=%.3fm wall=%.3fm search=%.3fm "
+              "plasma=%.3fm\n",
+              c.geomSet, c.flangeM, c.wallM, c.searchM, c.plasmaM);
+    CLI_write("plasmaSteer: on=%d az=%.1fdeg\n", c.steerEnable, c.steerDeg);
+    CLI_write("frames=%u flags=0x%x window=bin %u+%u roiMedian=%.1fdB\n",
+              r.frames, r.flags, r.firstBin, r.numBins, r.roiMedianDb);
+    for (i = 0U; i < PLASMA_PEAK_COUNT; i++) {
+      CLI_write("  %s: valid=%d %.3fm bin=%u %.1fdB\n", name[i],
+                r.peak[i].valid, r.peak[i].rangeM, r.peak[i].bin,
+                r.peak[i].levelDb);
+    }
+    if (r.scanDone) {
+      CLI_write("  scan: best az=%.1fdeg (%.1fdB)\n", r.scanBestDeg,
+                r.scanBestDb);
+    }
+  }
+  return 0;
+}
+
+/* plasmaGeom <flangeM> <wallM> <searchM> [plasmaM]
+ * approximate flange/wall ranges; the firmware searches +-searchM around them.
+ * plasmaM > 0 fixes the plasma bin (no max search), 0/omitted = ROI max. */
+static int32_t PlasmaCli_geom(int32_t argc, char *argv[]) {
+  PlasmaProc_Cfg c = gPlasmaProcCfg;
+
+  if ((argc != 4) && (argc != 5)) {
+    CLI_write("Error: Invalid usage of the CLI command\n");
+    return -1;
+  }
+  c.flangeM = (float)atof(argv[1]);
+  c.wallM = (float)atof(argv[2]);
+  c.searchM = (float)atof(argv[3]);
+  c.plasmaM = (argc == 5) ? (float)atof(argv[4]) : 0.0f;
+
+  if ((c.flangeM < 0.0f) || (c.searchM <= 0.0f) ||
+      (c.wallM - c.searchM <= c.flangeM + c.searchM)) {
+    CLI_write("Error: need flange+search < wall-search, search > 0\n");
+    return -1;
+  }
+  if ((c.plasmaM > 0.0f) && ((c.plasmaM <= c.flangeM) || (c.plasmaM >= c.wallM))) {
+    CLI_write("Error: plasmaM must lie between flange and wall\n");
+    return -1;
+  }
+  c.geomSet = 1U;
+  gPlasmaProcCfg = c;
+  return 0;
+}
+
+/* plasmaSteer <azDeg> | off | scan
+ * <azDeg>: fixed beam; enabling it needs sensorStop/sensorStart once, as the
+ *          DSS only prepares the azimuth heatmap when started with it.
+ * scan:    one-shot sweep at the plasma bin, result in plasmaStats. */
+static int32_t PlasmaCli_steer(int32_t argc, char *argv[]) {
+  if (argc != 2) {
+    CLI_write("Error: Invalid usage of the CLI command\n");
+    return -1;
+  }
+  if (strcmp(argv[1], "off") == 0) {
+    gPlasmaProcCfg.steerEnable = 0U;
+    return 0;
+  }
+  if (strcmp(argv[1], "scan") == 0) {
+    if (!gPlasmaProcCfg.steerEnable) {
+      CLI_write("Error: set an angle first (enables the heatmap)\n");
+      return -1;
+    }
+    gPlasmaProcRes.scanDone = 0U;
+    gPlasmaProcCfg.scanRequest = 1U;
+    return 0;
+  }
+  {
+    float deg = (float)atof(argv[1]);
+    if ((deg < -90.0f) || (deg > 90.0f)) {
+      CLI_write("Error: azDeg must be -90..90\n");
+      return -1;
+    }
+    if (!gPlasmaProcCfg.steerEnable &&
+        (gMmwMssMCB.sensorState == MmwDemo_SensorState_STARTED)) {
+      CLI_write("Note: heatmap starts after sensorStop + sensorStart\n");
+    }
+    gPlasmaProcCfg.steerDeg = deg;
+    gPlasmaProcCfg.steerEnable = 1U;
+  }
   return 0;
 }
 
@@ -148,6 +241,16 @@ int32_t PlasmaCli_register(CLI_Cfg *cfg, uint32_t *cnt) {
   cfg->tableEntry[*cnt].cmd = "plasmaCalib";
   cfg->tableEntry[*cnt].helpString = "<rangeOffsetM> [<phaseOffsetRad>]";
   cfg->tableEntry[*cnt].cmdHandlerFxn = PlasmaCli_calib;
+  (*cnt)++;
+
+  cfg->tableEntry[*cnt].cmd = "plasmaGeom";
+  cfg->tableEntry[*cnt].helpString = "<flangeM> <wallM> <searchM> [<plasmaM>]";
+  cfg->tableEntry[*cnt].cmdHandlerFxn = PlasmaCli_geom;
+  (*cnt)++;
+
+  cfg->tableEntry[*cnt].cmd = "plasmaSteer";
+  cfg->tableEntry[*cnt].helpString = "<azDeg> | off | scan";
+  cfg->tableEntry[*cnt].cmdHandlerFxn = PlasmaCli_steer;
   (*cnt)++;
 
   return 0;
