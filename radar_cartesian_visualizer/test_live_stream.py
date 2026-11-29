@@ -45,6 +45,31 @@ class LiveStreamTests(unittest.TestCase):
         self.assertEqual((kind_c, adc.frame, adc.chirp, len(adc.payload)),
                          ("adc", 12, 47, 1152))
 
+    def test_plasma_record_sections_are_decoded(self):
+        # same layout as PlasmaProc_appendSections() (Radar_common/plasma_types.h)
+        boundary = struct.pack("<HHI6fHH", 1, 0, 36, 1.02, 0, 0, 7.5, 0, 0, 27, 0)
+        peaks = struct.pack("<HHI2f", 5, 0, 52, 50.0, 12.0)
+        for range_m, level, peak_bin in ((0.55, 90.0, 14), (1.02, 57.5, 27), (1.50, 95.0, 40)):
+            peaks += struct.pack("<2f2H", range_m, level, peak_bin, 1)
+        levels = [5000, 9000, 5750]  # 3 bins, padded to 4 B
+        profile = struct.pack("<HHIHHf3H", 2, 0, 24, 26, 3, 0.0375, *levels) + b"\0\0"
+        body = boundary + peaks + profile
+        header = struct.pack("<4sHHIIIIQBBHIII", b"PLSM", 1, 48, 48 + len(body), 1, 2,
+                             0, 3, 0, 1, 3, 79000000, 0, 0b10100001)
+        tx, rx = socket.socketpair()
+        with tx, rx:
+            tx.sendall(header + body)
+            tx.shutdown(socket.SHUT_WR)
+            (kind, rec), = list(live_stream.read_records(rx, timeout=0.01))
+        self.assertEqual(kind, "plasma")
+        self.assertEqual(rec["flag_names"], ["valid", "steered", "geom_set"])
+        self.assertEqual(rec["boundary"]["bin"], 27)
+        self.assertAlmostEqual(rec["boundary"]["excess_db"], 7.5, places=5)
+        self.assertEqual(rec["peaks"]["wall"]["bin"], 40)
+        self.assertAlmostEqual(rec["peaks"]["steer_deg"], 12.0)
+        self.assertEqual(rec["range_profile"]["db"], [50.0, 90.0, 57.5])
+        self.assertAlmostEqual(rec["range_profile"]["range_m"][1], 27 * 0.0375, places=5)
+
     def test_incomplete_adc_record_is_not_delivered(self):
         tx, rx = socket.socketpair()
         with tx, rx:
@@ -62,7 +87,7 @@ class LiveStreamTests(unittest.TestCase):
 
     def test_range_peak_and_missing_frame_keep_radar_time(self):
         profile = live_stream.read_profile(
-            Path(__file__).resolve().parent.parent / "scripts/cfg/plasma_capture.cfg")
+            Path(__file__).resolve().parent.parent.parent / "FREAK/DIFFER_campaign/cfg/plasma_capture.cfg")
         processor = live_stream.RangeProcessor(profile)
         tone = [round(8000 * math.sin(2 * math.pi * 29 * n / 144)) for n in range(144)]
         tx, rx = socket.socketpair()
@@ -82,7 +107,7 @@ class LiveStreamTests(unittest.TestCase):
 
     def test_incomplete_frame_is_flushed_before_next_frame(self):
         profile = live_stream.read_profile(
-            Path(__file__).resolve().parent.parent / "scripts/cfg/plasma_capture.cfg")
+            Path(__file__).resolve().parent.parent.parent / "FREAK/DIFFER_campaign/cfg/plasma_capture.cfg")
         processor = live_stream.RangeProcessor(profile)
         tx, rx = socket.socketpair()
         with tx, rx:

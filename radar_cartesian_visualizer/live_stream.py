@@ -12,6 +12,14 @@ from radar_protocol import BYTES_PER_POINT, MAX_SANE_OBJECTS, parse_frame_payloa
 ADC_HEADER = struct.Struct("<4sIHHBBHI")
 PLASMA_HEADER = struct.Struct("<4sHHIIIIQBBHIII")
 CARTESIAN_HEADER = struct.Struct("<IH")
+PLASMA_MAX_RECORD = 65536
+# Plasma_Record sections (Radar_common/plasma_types.h), type -> name
+PLASMA_SECTION_HEADER = struct.Struct("<HHI")
+PLASMA_SECT_BOUNDARY, PLASMA_SECT_RANGE_PROFILE = 1, 2
+PLASMA_SECT_PEAKS, PLASMA_SECT_STEERED_PROFILE = 5, 6
+PLASMA_PEAK_NAMES = ("flange", "plasma", "wall")
+PLASMA_FLAGS = {0: "valid", 1: "cal_applied", 2: "phase_unwrap_reset", 3: "saturation",
+                4: "truncated", 5: "steered", 6: "heat_stale", 7: "geom_set"}
 ADC_MAX_PAYLOAD = 8960
 LIGHT_SPEED_MPS = 299_792_458
 
@@ -73,13 +81,19 @@ def read_records(conn, keep_running=lambda: True, timeout=0.5):
                     return
                 (_, version, header_size, total_size, seq, frame, drops, timestamp_us,
                  subframe, subframes, sections, center_khz, cycles, flags) = header
-                if (version, header_size, total_size, sections) != (1, 48, 48, 0):
-                    raise ValueError("Expected a 48-byte, section-free PLSM v1 test record")
+                if (version != 1 or header_size != 48 or total_size % 4
+                        or not 48 <= total_size <= PLASMA_MAX_RECORD):
+                    raise ValueError(f"Invalid PLSM header: {header[1:4]}")
+                body = read(total_size - 48) if total_size > 48 else b""
+                if body is None:
+                    return
                 yield "plasma", {
                     "version": version, "bytes": total_size, "sequence": seq,
                     "frame": frame, "producer_drops": drops, "timestamp_us": str(timestamp_us),
                     "subframe_index": subframe, "subframes": subframes, "sections": sections,
                     "center_khz": center_khz, "dsp_cycles": cycles, "flags": flags,
+                    "flag_names": [n for b, n in PLASMA_FLAGS.items() if flags >> b & 1],
+                    **decode_plasma_sections(body, sections),
                 }
             else:
                 header = read_header(prefix, CARTESIAN_HEADER)
@@ -95,6 +109,42 @@ def read_records(conn, keep_running=lambda: True, timeout=0.5):
                 yield "frame", parse_frame_payload(payload, frame_idx=frame_idx, dummy_val=dummy)
     finally:
         conn.settimeout(previous_timeout)
+
+
+def _plasma_profile(sect):
+    first, count, bin_m = struct.unpack_from("<HHf", sect, 8)
+    levels = struct.unpack_from(f"<{count}H", sect, 16)
+    return {"first_bin": first, "bin_m": bin_m,
+            "range_m": [(first + i) * bin_m for i in range(count)],
+            "db": [v / 100 for v in levels]}
+
+
+def decode_plasma_sections(body, count):
+    """Decode the known PLSM sections; unknown types are skipped by size."""
+    out, offset = {}, 0
+    for _ in range(count):
+        if offset + PLASMA_SECTION_HEADER.size > len(body):
+            raise ValueError("PLSM section header beyond record")
+        kind, _, size = PLASMA_SECTION_HEADER.unpack_from(body, offset)
+        if size < PLASMA_SECTION_HEADER.size or size % 4 or offset + size > len(body):
+            raise ValueError(f"Invalid PLSM section size {size} (type {kind})")
+        sect = body[offset:offset + size]
+        if kind == PLASMA_SECT_BOUNDARY:
+            range_m, _, _, snr_db, _, _, peak_bin = struct.unpack_from("<6fH", sect, 8)
+            out["boundary"] = {"range_m": range_m, "excess_db": snr_db, "bin": peak_bin}
+        elif kind == PLASMA_SECT_PEAKS:
+            median_db, steer_deg = struct.unpack_from("<2f", sect, 8)
+            peaks = {}
+            for i, name in enumerate(PLASMA_PEAK_NAMES):
+                range_m, level_db, peak_bin, valid = struct.unpack_from("<2f2H", sect, 16 + 12 * i)
+                peaks[name] = {"range_m": range_m, "db": level_db, "bin": peak_bin, "valid": bool(valid)}
+            out["peaks"] = {"roi_median_db": median_db, "steer_deg": steer_deg, **peaks}
+        elif kind == PLASMA_SECT_RANGE_PROFILE:
+            out["range_profile"] = _plasma_profile(sect)
+        elif kind == PLASMA_SECT_STEERED_PROFILE:
+            out["steered_profile"] = _plasma_profile(sect)
+        offset += size
+    return out
 
 
 @dataclass(frozen=True)
