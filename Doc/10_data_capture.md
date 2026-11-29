@@ -101,6 +101,32 @@ It prints the frame count, leftover bytes, clipped samples, zero chirps and the 
 
 Expected: leftover bytes 0, file size = frames × 55 296 B, clipped ≈ 0, and the peak at the known target distance.
 
+For long recordings where the scene changes during the capture (e.g. plasma density steps), use the interactive viewer:
+
+```
+scripts/dca1000/capture_viewer.py scripts/cfg/plasma_capture.cfg data/run01_Raw_0.bin
+```
+
+The viewer is the front end of the `scripts/dca1000/radarview/` package (needs `pyqtgraph`, PyQt5/6 or PySide6, scipy). It handles TDM, BPM and adcstep cfgs.
+
+| Step | What |
+| --- | --- |
+| Captures | One capture, or a **session** (`--session scan.json`) with several, e.g. a density scan. "Add folder" matches each `_Raw_0.bin` to a cfg by name and frame size. |
+| Overview | Range-time map of the whole capture. Drag to select loops. |
+| Markers | `flange` (drift reference, sees no plasma), `plasma` (analysis window), `wall` (far wall, seen through the plasma). "Auto" takes the two strongest peaks: **check them**. |
+| Segments | Named loop ranges with a role: `background` (plasma off), `plasma`, `transition`, `ignore`, plus Ne/Te/B metadata. |
+| Processing chain | calib → drift → background → MTI → beamform, on the complex spectra of every channel in the marker span (ROI cache). |
+| Analyses | Range, Plasma column (position, width, echo vs background), Wall probe (line density), Fluctuation, Doppler, Angle, Phase, Sub-band (adcstep). |
+| Scan | Any segment summary against Ne/Te/B, optionally relative to a reference segment. |
+
+Headless: `python -m radarview batch scan.json -o scan.csv` (run from `scripts/dca1000`). Tests: `python -m pytest radarview/tests`.
+
+**Wall probe numbers.** A plasma with line density N = ∫n_e dl on the round trip:
+- shifts the wall phase by −2·r_e·λ·N, which is **−107 rad for N = 5e18 m⁻²**;
+- moves the wall's apparent range by r_e·λ²·N/(2π), which is **+3.2 cm**.
+
+The viewer takes N from the range shift first. That result fixes the integer number of 2π wraps in the phase, which then gives N about 100× more finely. The `consistency` value (phase result / range result) should be ≈ 1. If it is not, check the IF phase sign (`phase_sign`) once with a known motion. Background and plasma segments compared with each other must have the plasma state as the only difference.
+
 ## 7. Bench dry run (do this before the measurement day)
 
 1. Flash the current build (SOP 101), then switch to SOP 001 + NRST.
