@@ -66,7 +66,7 @@ All fields are **little-endian**. The record start is 8-byte aligned. Sections a
 | 34  | u16  | `numSections`  |                                                                                                           |
 | 36  | u32  | `fCenterKHz`   | chirp centre frequency of this (sub)frame                                                                 |
 | 40  | u32  | `dspCycles`    | PlasmaDsp_process cycle count                                                                             |
-| 44  | u32  | `flags`        | bit0 `VALID` (peak above SNR threshold), bit1 `CAL_APPLIED`, bit2 `PHASE_UNWRAP_RESET`, bit3 `SATURATION`, bit4 `TRUNCATED` (a section was clamped to fit the slot) |
+| 44  | u32  | `flags`        | bit0 `VALID` (peak above SNR threshold), bit1 `CAL_APPLIED`, bit2 `PHASE_UNWRAP_RESET`, bit3 `SATURATION`, bit4 `TRUNCATED` (a section was clamped to fit the slot), bit5 `STEERED`, bit6 `HEAT_STALE` (steering asked, no heatmap this frame), bit7 `GEOM_SET` (`plasmaGeom` given) |
 
 ### Sections
 
@@ -78,6 +78,8 @@ Each section starts with `{u16 type; u16 rsvd; u32 bytes}`, 8 B, where `bytes` i
 | 2    | `RANGE_PROFILE` | `u16 firstBin; u16 numBins; f32 binSizeM; u16 powDbX100[numBins]` (+pad)                                                                      | 8 + 8 + 2·256 = 528 B (256 bins = 512 real ADC samples) |
 | 3    | `IQ_TAPS`       | `u16 firstBin; u16 numBins; u16 numChirps; u16 chirpPeriodX10ns; {i16 re; i16 im}[numBins][numChirps]` (Rx-combined)                                      | 8 + 8 + 4·3·64 = 784 B                                  |
 | 4    | `DIAG`          | `u32 interFrameMarginUs; i16 tempC; u16 rsvd`                                                                                                 | 16 B                                                    |
+| 5    | `PEAKS`         | `f32 roiMedianDb; f32 steerDeg; {f32 rangeM; f32 levelDb; u16 bin; u16 valid}[3]` (flange, plasma, wall). MSS PoC, [13](13_plasma_poc.md) | 8 + 44 = 52 B                                           |
+| 6    | `STEERED_PROFILE` | same body as `RANGE_PROFILE`, level of the fixed beam (`plasmaSteer`). MSS PoC                                                             | like type 2                                             |
 
 - Which sections are present is chosen by `plasmaCfg outputMask` ([08](08_init_and_config.md)). `BOUNDARY` is always present.
 
