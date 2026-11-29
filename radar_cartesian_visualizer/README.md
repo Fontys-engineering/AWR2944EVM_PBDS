@@ -93,7 +93,7 @@ dummy values, not measurements.
 ### Mode 2: Range–time heatmap from raw ADC1
 
 Live mode, including `start_live.bat`, automatically loads the project reference
-`scripts/cfg/plasma_capture.cfg` for ADC range and frame timing, regardless of the
+`../FREAK/DIFFER_campaign/cfg/plasma_capture.cfg` for ADC range and frame timing, regardless of the
 working directory. The console prints the selected file. If the radar uses a
 different configuration, supply its exact file with `--adc-cfg` (also accepted by
 `start_live.bat`). ADC1 carries sample geometry, but not RF slope or sample rate,
@@ -106,7 +106,7 @@ Install the range-processing dependency and launch with the **exact radar cfg**:
 
 ```powershell
 python -m pip install -r radar_cartesian_visualizer/requirements-adc.txt
-python radar_cartesian_visualizer/radar_visualizer.py --mode live --host 192.168.1.10 --port 7 --adc-cfg scripts/cfg/plasma_capture.cfg
+python radar_cartesian_visualizer/radar_visualizer.py --mode live --host 192.168.1.10 --port 7 --adc-cfg ../FREAK/DIFFER_campaign/cfg/plasma_capture.cfg
 ```
 
 The example cfg is a reference for RF geometry only. To stream raw ADC over TCP,

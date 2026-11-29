@@ -835,7 +835,7 @@ def main():
                         help=f"Radar TCP Server port (default: {DEFAULT_PORT})")
     parser.add_argument("--web-port", type=int, default=8080,
                          help="Web visualizer UI HTTP/WebSocket port (default: 8080)")
-    parser.add_argument("--adc-cfg", help="exact radar cfg for ADC1 range and frame timing; live mode defaults to scripts/cfg/plasma_capture.cfg")
+    parser.add_argument("--adc-cfg", help="exact radar cfg for ADC1 range and frame timing; live mode defaults to ../FREAK/DIFFER_campaign/cfg/plasma_capture.cfg")
     parser.add_argument("--pcap", default="ETHERNET+CARTESEANS.pcapng",
                         help="PCAPNG file for 'pcap' replay mode")
     parser.add_argument("--csv", default="radar_points_log.csv",
@@ -851,7 +851,7 @@ def main():
     base_dir = os.path.dirname(os.path.abspath(__file__))
     adc_cfg = args.adc_cfg
     if args.mode == 'live' and adc_cfg is None:
-        adc_cfg = os.path.join(base_dir, '..', 'scripts', 'cfg', 'plasma_capture.cfg')
+        adc_cfg = os.path.join(base_dir, '..', '..', 'FREAK', 'DIFFER_campaign', 'cfg', 'plasma_capture.cfg')
     if adc_cfg is not None:
         adc_cfg = os.path.abspath(adc_cfg)
     try:

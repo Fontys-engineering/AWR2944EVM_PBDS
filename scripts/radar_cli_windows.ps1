@@ -134,7 +134,7 @@ AWR2944 radar CLI for Windows
   radar_cli_windows.cmd                                     Interactive prompt
   radar_cli_windows.cmd -p COM6 enetStats                   Single command
   radar_cli_windows.cmd -p COM6 "enetTestMode 2"             Quote commands with arguments
-  radar_cli_windows.cmd -p COM6 -f .\scripts\cfg\plasma.cfg Upload a config
+  radar_cli_windows.cmd -p COM6 -f ..\FREAK\DIFFER_campaign\cfg\plasma.cfg Upload a config
 
 Options: -p port, -b baud (115200), -t reply timeout in seconds (default 0, wait indefinitely),
          -k continue after a radar Error during upload, -h help.

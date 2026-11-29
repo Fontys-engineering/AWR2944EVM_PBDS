@@ -12,7 +12,7 @@ import radar_visualizer
 from live_stream import read_profile, read_profile_text
 
 
-REFERENCE_CFG = Path(__file__).resolve().parent.parent / 'scripts/cfg/plasma_capture.cfg'
+REFERENCE_CFG = Path(__file__).resolve().parent.parent.parent / 'FREAK/DIFFER_campaign/cfg/plasma_capture.cfg'
 
 
 class LiveStartupTests(unittest.TestCase):
