@@ -68,6 +68,7 @@ The original commentblock from the main code will be included at the bottom of t
 #include "enet/adcbuf_enet.h"
 #include "enet/enet_stream_mode.h"
 #include "enet/plasma_enet_test.h"
+#include <plasma/plasma_proc.h>
 #define MMWDEMO_STREAM_LVDS_ENABLED() AppTcp_isLvdsEnabled()
 #define MMWDEMO_UART_EXPORT_TASK_PRIORITY         8
 #define MMWDEMO_DPC_OBJDET_DPM_TASK_PRIORITY      9
@@ -858,6 +859,19 @@ static void MmwDemo_transmitProcessedOutput
         tlvIdx++;
     }
 
+    /* plasma PoC: flange/wall/plasma peaks (+ fixed beam) on the MSS */
+    {
+        const int16_t *plasmaHeat = NULL;
+#ifdef MMWDEMO_TDM
+        if (result->azimuthStaticHeatMap != NULL)
+        {
+            plasmaHeat = (const int16_t *)AddrTranslateP_getLocalAddr((uint32_t)result->azimuthStaticHeatMap);
+        }
+#endif
+        PlasmaProc_run(detMatrix, subFrameCfg->numRangeBins, subFrameCfg->numDopplerBins,
+                       plasmaHeat, result->numObjOut);
+    }
+
     #ifdef ENET_STREAM
     if (gMmwMssMCB.enetCfg.streamEnable && AppTcp_isEthernetEnabled() &&
         AppTcp_getStreamMode() != ENET_STREAM_MODE_ADCBUF)
@@ -878,6 +892,7 @@ static void MmwDemo_transmitProcessedOutput
             PlasmaEnet_prepareTestRecord(stats->frameStartIntCounter,
                 result->subFrameIdx,
                 gMmwMssMCB.objDetCommonCfg.preStartCommonCfg.numSubFrames);
+            PlasmaProc_appendSections();
             gEnetStats.queued++;
             gEnetStreamObjData.ready = 1U;
             SemaphoreP_post(&objDataSemaphoreHandle);
@@ -1487,7 +1502,8 @@ static int32_t MmwDemo_dataPathConfig (void)
         subFrameCfg->numChirpsPerChirpEvent = RFparserOutParams.numChirpsPerChirpEvent;
         subFrameCfg->adcBufChanDataSize = RFparserOutParams.adcBufChanDataSize;
 #ifdef MMWDEMO_TDM
-        subFrameCfg->objDetDynCfg.dynCfg.prepareRangeAzimuthHeatMap = subFrameCfg->guiMonSel.rangeAzimuthHeatMap;
+        subFrameCfg->objDetDynCfg.dynCfg.prepareRangeAzimuthHeatMap = subFrameCfg->guiMonSel.rangeAzimuthHeatMap ||
+                                                                       PlasmaProc_heatmapWanted(); /* plasmaSteer */
 #endif
         subFrameCfg->numAdcSamples = RFparserOutParams.numAdcSamples;
         subFrameCfg->numChirpsPerSubFrame = RFparserOutParams.numChirpsPerFrame;
@@ -1606,6 +1622,12 @@ static int32_t MmwDemo_dataPathConfig (void)
             {
                 staticCfg->txAntOrder[idx] = RFparserOutParams.txAntOrder[idx];
             }
+
+            /* plasma PoC: range step + azimuth array layout (last subframe wins) */
+            PlasmaProc_configure(staticCfg->rangeStep, staticCfg->numVirtualAntAzim,
+                                 RFparserOutParams.numRxAntennas,
+                                 staticCfg->txAntOrder, staticCfg->rxAntOrder,
+                                 (const uint8_t *)gMmwMssMCB.objDetCommonCfg.preStartCommonCfg.antGeometryCfg);
 
 #ifdef MMWDEMO_TDM
             /* Convert CFAR threshold value */
