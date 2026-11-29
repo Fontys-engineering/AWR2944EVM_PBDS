@@ -2449,7 +2449,9 @@ static int32_t DPC_ObjDet_AoAconfig(DPU_AoAProcHWA_Handle dpuHandle,
 
     /* dynamic config */
     DPC_ObjDet_GetRxChPhaseComp(staticCfg, &commonCfg->compRxChanCfg, &outCompRxCfg);
-    aoaCfg.dynCfg.compRxChanCfg              = &commonCfg->compRxChanCfg;
+    /* use the chirp-ordered copy (TI passed the unordered CLI values here, so the
+     * calibration hit the wrong antennas until the first runtime reconfig) */
+    aoaCfg.dynCfg.compRxChanCfg              = &outCompRxCfg;
     aoaCfg.dynCfg.fovAoaCfg                  = &dynCfg->fovAoaCfg;
     aoaCfg.dynCfg.multiObjBeamFormingCfg     = &dynCfg->multiObjBeamFormingCfg;
     aoaCfg.dynCfg.prepareRangeAzimuthHeatMap = dynCfg->prepareRangeAzimuthHeatMap;
