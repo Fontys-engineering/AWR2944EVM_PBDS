@@ -68,12 +68,17 @@ typedef struct {
 #define PLASMA_FLAG_PHASE_UNWRAP_RESET (1U << 2)
 #define PLASMA_FLAG_SATURATION (1U << 3)
 #define PLASMA_FLAG_TRUNCATED (1U << 4) /* section clamped to fit the slot */
+#define PLASMA_FLAG_STEERED (1U << 5)   /* peaks found on the steered profile */
+#define PLASMA_FLAG_HEAT_STALE (1U << 6) /* steering asked, no fresh heatmap */
+#define PLASMA_FLAG_GEOM_SET (1U << 7)  /* plasmaGeom given, peaks meaningful */
 
 /* Plasma_SectionHdr.type, host skips unknown types using .bytes */
 #define PLASMA_SECT_BOUNDARY 1U /* always present */
 #define PLASMA_SECT_RANGE_PROFILE 2U
 #define PLASMA_SECT_IQ_TAPS 3U
 #define PLASMA_SECT_DIAG 4U
+#define PLASMA_SECT_PEAKS 5U           /* flange / plasma / wall, MSS PoC */
+#define PLASMA_SECT_STEERED_PROFILE 6U /* layout = Plasma_SectRangeProfile */
 
 typedef struct {
   uint32_t magic;       /* PLASMA_RECORD_MAGIC */
@@ -139,6 +144,26 @@ typedef struct {
   uint16_t rsvd;
 } Plasma_SectDiag;
 
+/* PLASMA_SECT_PEAKS: one entry per reflector, index = PLASMA_PEAK_* */
+#define PLASMA_PEAK_FLANGE 0U
+#define PLASMA_PEAK_PLASMA 1U
+#define PLASMA_PEAK_WALL 2U
+#define PLASMA_PEAK_COUNT 3U
+
+typedef struct {
+  float rangeM;   /* bin * rangeStep - rangeOffsetM, parabolic interpolated */
+  float levelDb;  /* profile level at the peak */
+  uint16_t bin;
+  uint16_t valid; /* 1 = found inside its search window / ROI */
+} Plasma_Peak;
+
+typedef struct {
+  Plasma_SectionHdr hdr;
+  float roiMedianDb; /* plasma excess = peak[PLASMA].levelDb - roiMedianDb */
+  float steerDeg;    /* steering angle used, 0 when not steered */
+  Plasma_Peak peak[PLASMA_PEAK_COUNT];
+} Plasma_SectPeaks;
+
 /* sizes are part of the wire contract with the host, see Doc/07 */
 PLASMA_STATIC_ASSERT(sizeof(Plasma_Record) == 48, Plasma_assertRecord);
 PLASMA_STATIC_ASSERT(sizeof(Plasma_SectionHdr) == 8, Plasma_assertSectHdr);
@@ -147,5 +172,7 @@ PLASMA_STATIC_ASSERT(sizeof(Plasma_SectRangeProfile) == 16,
                      Plasma_assertRangeProf);
 PLASMA_STATIC_ASSERT(sizeof(Plasma_SectIqTaps) == 16, Plasma_assertIqTaps);
 PLASMA_STATIC_ASSERT(sizeof(Plasma_SectDiag) == 16, Plasma_assertDiag);
+PLASMA_STATIC_ASSERT(sizeof(Plasma_Peak) == 12, Plasma_assertPeak);
+PLASMA_STATIC_ASSERT(sizeof(Plasma_SectPeaks) == 52, Plasma_assertPeaks);
 
 #endif
