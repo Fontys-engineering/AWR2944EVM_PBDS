@@ -1,7 +1,7 @@
 # Calculations
 
 How every number in [config_2_vs_10.md](config_2_vs_10.md) is derived. The code
-is [`scripts/cfg/cfg_metrics.py`](../../scripts/cfg/cfg_metrics.py); its comments
+is [`../FREAK/DIFFER_campaign/cfg/cfg_metrics.py`](../../../FREAK/DIFFER_campaign/cfg/cfg_metrics.py); its comments
 use the same section numbers (1 to 7). The worked values are config 2 / config 10.
 
 ## Inputs (from the cfg)

@@ -23,7 +23,7 @@ Following the TI Ethernet setup procedure: connect and power the board, then ent
 
 1. Load and run the firmware on both cores. Start a PC TCP listener bound to `192.168.1.10:7` (use the actual PC Ethernet address if different).
 2. On the **CLI UART** (COM6 on the development PC, 115200 baud), send `sensorStop` if the sensor is running, followed by the full radar configuration.
-3. Before `sensorStart`, send `enetStreamCfg 1 192 168 1 10`. The four address arguments are the **PC listener's** IPv4 octets. The command is ignored if the sensor is already started. `scripts/cfg/plasma_capture.cfg` includes this command immediately before `sensorStart`.
+3. Before `sensorStart`, send `enetStreamCfg 1 192 168 1 10`. The four address arguments are the **PC listener's** IPv4 octets. The command is ignored if the sensor is already started. `../FREAK/DIFFER_campaign/cfg/plasma_capture.cfg` includes this command immediately before `sensorStart`.
 4. Send `sensorStart`. `queryLocalIp` prints the board's Ethernet address. `queryDemoStatus` prints the sensor state (`2` means started in this firmware).
 
 `enetTestMode` selects the payload on the next queued radar result; it does not require a sensor restart:

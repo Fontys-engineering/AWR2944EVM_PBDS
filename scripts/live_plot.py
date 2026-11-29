@@ -3,7 +3,7 @@
 live_plot.py - minimal live viewer for the demo's UART TLV output
 (stand-in for the TI mmWave Demo Visualizer)
 
-  scripts/live_plot.py [-p /dev/ttyACM1] [-c scripts/cfg/plasma.cfg]
+  scripts/live_plot.py [-p /dev/ttyACM1] [-c ../FREAK/DIFFER_campaign/cfg/plasma.cfg]
 
 Reads the 2nd XDS110 port ("Auxiliary Data Port", 3.125 Mbaud) and shows:
   range profile (current frame, + noise profile if enabled), range-time

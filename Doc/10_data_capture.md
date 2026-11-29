@@ -14,7 +14,7 @@ How to record raw ADC data from the AWR2944EVM with a DCA1000EVM, while the curr
 | Link            | 2 LVDS lanes, 16 bit, DDR clock -> DCA1000 -> UDP over gigabit Ethernet -> `<prefix>_Raw_0.bin` on the PC              |
 | UART TLV output | Still works in parallel (Visualizer / our scripts).                                                                    |
 
-For `scripts/cfg/plasma_capture.cfg`: 144 samples × 4 Rx × 2 B = 1152 B/chirp, 48 chirps/frame = **55 296 B/frame**, 30 fps ≈ 13 Mbit/s.
+For `../FREAK/DIFFER_campaign/cfg/plasma_capture.cfg`: 144 samples × 4 Rx × 2 B = 1152 B/chirp, 48 chirps/frame = **55 296 B/frame**, 30 fps ≈ 13 Mbit/s.
 
 ## 2. Enabling it in the cfg
 
@@ -60,30 +60,30 @@ Also required: `adcCfg 2 0` (16 bit, real), `adcbufCfg ... 1` (chirpThreshold 1)
 - Set the DCA1000 adapter to static **192.168.33.30 / 255.255.255.0**. DCA1000 is 192.168.33.180, config port 4096, data port 4098.
 - Disable the firewall (Windows) or allow UDP 4096/4098. Turn off Wi-Fi if it uses the same subnet.
 - Linux: `sudo ip addr add 192.168.33.30/24 dev <eth>` (not persistent, gone after reboot or a NetworkManager reconnect). Going through a gigabit switch works.
-- Check with `scripts/dca1000/dca1000_ctl.py version`, which should print the FPGA version (2.9 on ours). **`ping` gets no reply**: the FPGA does not answer ICMP, so a failed ping means nothing. `ip neigh show 192.168.33.180` showing a MAC also confirms the link.
+- Check with `../FREAK/tools/dca1000_ctl.py version`, which should print the FPGA version (2.9 on ours). **`ping` gets no reply**: the FPGA does not answer ICMP, so a failed ping means nothing. `ip neigh show 192.168.33.180` showing a MAC also confirms the link.
 
 ## 5. Capture sequence
 
 Recording must start **before** `sensorStart`, otherwise the start of the first frame is missing and the file no longer begins on a frame boundary.
 
-**Windows (TI tool)** `~/ti/radar_toolbox_4_00_00_05/tools/Adc_Data_Capture_Tool_DCA1000_CLI/`, using our `scripts/dca1000/cf.json` (set `fileBasePath` and `filePrefix` per run):
+**Windows (TI tool)** `~/ti/radar_toolbox_4_00_00_05/tools/Adc_Data_Capture_Tool_DCA1000_CLI/`, using our `../FREAK/tools/cf.json` (set `fileBasePath` and `filePrefix` per run):
 
 ```
 DCA1000EVM_CLI_Control.exe fpga cf.json
 DCA1000EVM_CLI_Control.exe record cf.json
 DCA1000EVM_CLI_Control.exe start_record cf.json
-   -> send scripts/cfg/plasma_capture.cfg (Visualizer, terminal, or radar_cli.sh)
+   -> send ../FREAK/DIFFER_campaign/cfg/plasma_capture.cfg (Visualizer, terminal, or radar_cli.sh)
    -> measure
    -> sensorStop
 DCA1000EVM_CLI_Control.exe stop_record cf.json
 ```
 
-**Linux (fallback, untested on hardware)**, `scripts/dca1000/dca1000_ctl.py` (Python 3, stdlib only):
+**Linux (fallback, untested on hardware)**, `../FREAK/tools/dca1000_ctl.py` (Python 3, stdlib only):
 
 ```
-scripts/dca1000/dca1000_ctl.py fpga
-scripts/dca1000/dca1000_ctl.py record -o data -p run01      # terminal 1, Ctrl-C stops
-scripts/radar_cli.sh -f scripts/cfg/plasma_capture.cfg      # terminal 2
+../FREAK/tools/dca1000_ctl.py fpga
+../FREAK/tools/dca1000_ctl.py record -o data -p run01      # terminal 1, Ctrl-C stops
+scripts/radar_cli.sh -f ../FREAK/DIFFER_campaign/cfg/plasma_capture.cfg      # terminal 2
    -> measure
 scripts/radar_cli.sh sensorStop                             # then Ctrl-C in terminal 1
 ```
@@ -93,8 +93,8 @@ The script writes `run01_Raw_0.bin` and `run01_Raw_LogFile.csv`. It shows lost a
 ## 6. Checking the data
 
 ```
-scripts/dca1000/parse_capture.py scripts/cfg/plasma_capture.cfg data/run01_Raw_0.bin
-scripts/dca1000/parse_capture.py scripts/cfg/plasma_capture.cfg data/run01_Raw_0.bin --save run01.npz --no-plot
+../FREAK/legacy/parse_capture.py ../FREAK/DIFFER_campaign/cfg/plasma_capture.cfg data/run01_Raw_0.bin
+../FREAK/legacy/parse_capture.py ../FREAK/DIFFER_campaign/cfg/plasma_capture.cfg data/run01_Raw_0.bin --save run01.npz --no-plot
 ```
 
 It prints the frame count, leftover bytes, clipped samples, zero chirps and the strongest range bin. It plots raw ADC, the range profile and range vs time. **Always pass the same cfg that was sent to the board.**
@@ -104,10 +104,10 @@ Expected: leftover bytes 0, file size = frames × 55 296 B, clipped ≈ 0, and t
 For long recordings where the scene changes during the capture (e.g. plasma density steps), use the interactive viewer:
 
 ```
-scripts/dca1000/capture_viewer.py scripts/cfg/plasma_capture.cfg data/run01_Raw_0.bin
+freak ../FREAK/DIFFER_campaign/cfg/plasma_capture.cfg data/run01_Raw_0.bin
 ```
 
-The viewer is the front end of the `scripts/dca1000/radarview/` package (needs `pyqtgraph`, PyQt5/6 or PySide6, scipy). It handles TDM, BPM and adcstep cfgs.
+The viewer is the GUI of the **FREAK** package, which now lives in its own repository (`../FREAK`, install with `pip install -e ../FREAK`; needs `pyqtgraph`, PyQt5/6 or PySide6, scipy). It handles TDM, BPM and adcstep cfgs. The capture tooling (`dca1000_ctl.py`, `cf.json`), the frozen `parse_capture*.py` scripts and the radar cfgs moved there too.
 
 | Step | What |
 | --- | --- |
@@ -119,7 +119,7 @@ The viewer is the front end of the `scripts/dca1000/radarview/` package (needs `
 | Analyses | Range, Plasma column (position, width, echo vs background), Wall probe (line density), Fluctuation, Doppler, Angle, Phase, Sub-band (adcstep). |
 | Scan | Any segment summary against Ne/Te/B, optionally relative to a reference segment. |
 
-Headless: `python -m radarview batch scan.json -o scan.csv` (run from `scripts/dca1000`). Tests: `python -m pytest radarview/tests`.
+Headless: `python -m freak batch scan.json -o scan.csv`. See the FREAK README/`CLAUDE.md` for tests and details.
 
 **Wall probe numbers.** A plasma with line density N = ∫n_e dl on the round trip:
 - shifts the wall phase by −2·r_e·λ·N, which is **−107 rad for N = 5e18 m⁻²**;

@@ -2,7 +2,7 @@
 ###############################################################################
 # radar_cli.sh - send commands to the AWR2944 CLI UART (TI demo + plasma cmds)
 #
-#   scripts/radar_cli.sh -f scripts/cfg/plasma.cfg     send a whole cfg file
+#   scripts/radar_cli.sh -f ../FREAK/DIFFER_campaign/cfg/plasma.cfg     send a whole cfg file
 #   scripts/radar_cli.sh plasmaStats                   send one command
 #   scripts/radar_cli.sh plasmaCfg -1 0.3 8.0 12 3 0 7
 #

@@ -5,8 +5,8 @@ Which of the two DIFFER TDM configs is better at what. All numbers are
 links to its calculation in [calculations.md](calculations.md). To regenerate them:
 
 ```
-python3 scripts/cfg/cfg_metrics.py scripts/cfg/differ_test_cfgs/differ_config_2.cfg \
-                                   scripts/cfg/differ_test_cfgs/differ_config_10.cfg
+python3 ../FREAK/DIFFER_campaign/cfg/cfg_metrics.py ../FREAK/DIFFER_campaign/cfg/differ_test_cfgs/differ_config_2.cfg \
+                                   ../FREAK/DIFFER_campaign/cfg/differ_test_cfgs/differ_config_10.cfg
 ```
 
 ## The difference
@@ -14,7 +14,7 @@ python3 scripts/cfg/cfg_metrics.py scripts/cfg/differ_test_cfgs/differ_config_2.
 Only the chirp differs (`profileCfg`). Frame (TDM with 4 Tx, 16 loops, 33.3 ms),
 600 samples, 4 Rx, geometry, gate and LVDS settings are the same.
 
-| | [config 2](../../scripts/cfg/differ_test_cfgs/differ_config_2.cfg) | [config 10](../../scripts/cfg/differ_test_cfgs/differ_config_10.cfg) |
+| | [config 2](../../../FREAK/DIFFER_campaign/cfg/differ_test_cfgs/differ_config_2.cfg) | [config 10](../../../FREAK/DIFFER_campaign/cfg/differ_test_cfgs/differ_config_10.cfg) |
 |---|---|---|
 | Slope | 30.9 MHz/µs | **199.5 MHz/µs** (6.5×) |
 | Ramp | 128.2 µs | 20 µs |
