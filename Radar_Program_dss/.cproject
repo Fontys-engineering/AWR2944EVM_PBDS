@@ -27,7 +27,7 @@
                 </extensions>
             </storageModule>
             <storageModule moduleId="cdtBuildSystem" version="4.0.0">
-                <configuration artifactExtension="xe66" artifactName="${ProjName}" buildProperties="" cleanCommand="${CG_CLEAN_CMD}" description="" id="com.ti.ccstudio.buildDefinitions.C6000.Debug.1626576623" name="Debug" parent="com.ti.ccstudio.buildDefinitions.C6000.Debug" postbuildStep="${CG_TOOL_ROOT}/bin/strip6x -p ${CCS_PROJECT_DIR}/${ConfigName}/${ProjName}.xe66 -o=${CCS_PROJECT_DIR}/${ConfigName}/${ProjName}_strip.xe66;${CCE_INSTALL_ROOT}/tools/node/node ${COM_TI_MCU_PLUS_SDK_AWR294X_INSTALL_DIR}/tools/boot/out2rprc/elf2rprc.js ${CCS_PROJECT_DIR}/${ConfigName}/${ProjName}_strip.xe66 ${CCS_PROJECT_DIR}/${ConfigName}/${ProjName}.rprc" prebuildStep="${CCE_INSTALL_ROOT}/tools/node/node ${SYSCONFIG_TOOL_ROOT}/dist/cli.js --product ${COM_TI_MCU_PLUS_SDK_AWR294X_INSTALL_DIR}/.metadata/product.json --script ../../Radar_Program_mss/mss/mss_enet.syscfg --context r5fss0-0 --output ../../Radar_Program_mss/mss/mssgenerated/ --script ../dss/dss.syscfg --context c66ss0 --output ../dss/dssgenerated/">
+                <configuration artifactExtension="xe66" artifactName="${ProjName}" buildProperties="" cleanCommand="${CG_CLEAN_CMD}" description="" id="com.ti.ccstudio.buildDefinitions.C6000.Debug.1626576623" name="Debug" parent="com.ti.ccstudio.buildDefinitions.C6000.Debug" postbuildStep="${CCE_INSTALL_ROOT}/utils/cygwin/rm -f ${CCS_PROJECT_DIR}/${ConfigName}/${ProjName}_strip.xe66;${CG_TOOL_ROOT}/bin/strip6x -p ${CCS_PROJECT_DIR}/${ConfigName}/${ProjName}.xe66 -o=${CCS_PROJECT_DIR}/${ConfigName}/${ProjName}_strip.xe66;${CCE_INSTALL_ROOT}/tools/node/node ${COM_TI_MCU_PLUS_SDK_AWR294X_INSTALL_DIR}/tools/boot/out2rprc/elf2rprc.js ${CCS_PROJECT_DIR}/${ConfigName}/${ProjName}_strip.xe66 ${CCS_PROJECT_DIR}/${ConfigName}/${ProjName}.rprc" prebuildStep="${CCE_INSTALL_ROOT}/tools/node/node ${SYSCONFIG_TOOL_ROOT}/dist/cli.js --product ${COM_TI_MCU_PLUS_SDK_AWR294X_INSTALL_DIR}/.metadata/product.json --script ../../Radar_Program_mss/mss/mss.syscfg --context r5fss0-0 --output ../../Radar_Program_mss/mss/mssgenerated/ --script ../dss/dss.syscfg --context c66ss0 --output ../dss/dssgenerated/">
                     <folderInfo id="com.ti.ccstudio.buildDefinitions.C6000.Debug.1626576623." name="/" resourcePath="">
                         <toolChain id="com.ti.ccstudio.buildDefinitions.C6000_8.5.exe.DebugToolchain.925894394" name="TI Build Tools" superClass="com.ti.ccstudio.buildDefinitions.C6000_8.5.exe.DebugToolchain" targetTool="com.ti.ccstudio.buildDefinitions.C6000_8.5.exe.linkerDebug.1621708490">
                             <option id="com.ti.ccstudio.buildDefinitions.core.OPT_TAGS.2079540255" superClass="com.ti.ccstudio.buildDefinitions.core.OPT_TAGS" valueType="stringList">
@@ -161,7 +161,7 @@
                                 </option>
                             </tool>
                             <tool id="com.ti.ccstudio.buildDefinitions.C6000_8.5.hex.589573806" name="C6000 Hex Utility" superClass="com.ti.ccstudio.buildDefinitions.C6000_8.5.hex"/>
-                            <tool id="com.ti.ccstudio.buildDefinitions.sysConfig.1305013638" name="SysConfig" superClass="com.ti.ccstudio.buildDefinitions.sysConfig">
+                            <tool commandLinePattern="&quot;${CCE_INSTALL_ROOT}/tools/node/node&quot; &quot;${PROJECT_LOC}/../scripts/ccs_sysconfig.cjs&quot; --cli &quot;${SYSCONFIG_TOOL_ROOT}/dist/cli.js&quot; --core dss --root &quot;${PROJECT_LOC}/..&quot; -- ${flags}" id="com.ti.ccstudio.buildDefinitions.sysConfig.1305013638" name="SysConfig" superClass="com.ti.ccstudio.buildDefinitions.sysConfig">
                                 <option id="com.ti.ccstudio.buildDefinitions.sysConfig.PRODUCTS.1206971087" superClass="com.ti.ccstudio.buildDefinitions.sysConfig.PRODUCTS" valueType="stringList">
                                     <listOptionValue value="${SYSCONFIG_TOOL_SYSCONFIG_MANIFEST}"/>
                                     <listOptionValue value="${COM_TI_MCU_PLUS_SDK_AWR294X_SYSCONFIG_MANIFEST}"/>
@@ -175,6 +175,9 @@
                             </tool>
                         </toolChain>
                     </folderInfo>
+                    <sourceEntries>
+                        <entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
+                    </sourceEntries>
                 </configuration>
             </storageModule>
             <storageModule moduleId="org.eclipse.cdt.core.externalSettings"/>
@@ -196,7 +199,7 @@
                 </extensions>
             </storageModule>
             <storageModule moduleId="cdtBuildSystem" version="4.0.0">
-                <configuration artifactExtension="xe66" artifactName="${ProjName}" buildProperties="" cleanCommand="${CG_CLEAN_CMD}" description="" id="com.ti.ccstudio.buildDefinitions.C6000.Release.151930444" name="Release" parent="com.ti.ccstudio.buildDefinitions.C6000.Release" postbuildStep="${CG_TOOL_ROOT}/bin/strip6x -p ${CCS_PROJECT_DIR}/${ConfigName}/${ProjName}.xe66 -o=${CCS_PROJECT_DIR}/${ConfigName}/${ProjName}_strip.xe66;${CCE_INSTALL_ROOT}/tools/node/node ${COM_TI_MCU_PLUS_SDK_AWR294X_INSTALL_DIR}/tools/boot/out2rprc/elf2rprc.js ${CCS_PROJECT_DIR}/${ConfigName}/${ProjName}_strip.xe66 ${CCS_PROJECT_DIR}/${ConfigName}/${ProjName}.rprc" prebuildStep="${CCE_INSTALL_ROOT}/tools/node/node ${SYSCONFIG_TOOL_ROOT}/dist/cli.js --product ${COM_TI_MCU_PLUS_SDK_AWR294X_INSTALL_DIR}/.metadata/product.json --script ../../Radar_Program_mss/mss/mss.syscfg --context r5fss0-0 --output ../../Radar_Program_mss/mss/mssgenerated/ --script ../dss/dss.syscfg --context c66ss0 --output ../dss/dssgenerated/">
+                <configuration artifactExtension="xe66" artifactName="${ProjName}" buildProperties="" cleanCommand="${CG_CLEAN_CMD}" description="" id="com.ti.ccstudio.buildDefinitions.C6000.Release.151930444" name="Release" parent="com.ti.ccstudio.buildDefinitions.C6000.Release" postbuildStep="${CCE_INSTALL_ROOT}/utils/cygwin/rm -f ${CCS_PROJECT_DIR}/${ConfigName}/${ProjName}_strip.xe66;${CG_TOOL_ROOT}/bin/strip6x -p ${CCS_PROJECT_DIR}/${ConfigName}/${ProjName}.xe66 -o=${CCS_PROJECT_DIR}/${ConfigName}/${ProjName}_strip.xe66;${CCE_INSTALL_ROOT}/tools/node/node ${COM_TI_MCU_PLUS_SDK_AWR294X_INSTALL_DIR}/tools/boot/out2rprc/elf2rprc.js ${CCS_PROJECT_DIR}/${ConfigName}/${ProjName}_strip.xe66 ${CCS_PROJECT_DIR}/${ConfigName}/${ProjName}.rprc" prebuildStep="${CCE_INSTALL_ROOT}/tools/node/node ${SYSCONFIG_TOOL_ROOT}/dist/cli.js --product ${COM_TI_MCU_PLUS_SDK_AWR294X_INSTALL_DIR}/.metadata/product.json --script ../../Radar_Program_mss/mss/mss.syscfg --context r5fss0-0 --output ../../Radar_Program_mss/mss/mssgenerated/ --script ../dss/dss.syscfg --context c66ss0 --output ../dss/dssgenerated/">
                     <folderInfo id="com.ti.ccstudio.buildDefinitions.C6000.Release.151930444." name="/" resourcePath="">
                         <toolChain id="com.ti.ccstudio.buildDefinitions.C6000_8.5.exe.ReleaseToolchain.1238382634" name="TI Build Tools" superClass="com.ti.ccstudio.buildDefinitions.C6000_8.5.exe.ReleaseToolchain" targetTool="com.ti.ccstudio.buildDefinitions.C6000_8.5.exe.linkerRelease.101817286">
                             <option id="com.ti.ccstudio.buildDefinitions.core.OPT_TAGS.1354610264" superClass="com.ti.ccstudio.buildDefinitions.core.OPT_TAGS" valueType="stringList">
@@ -320,7 +323,7 @@
                                 </option>
                             </tool>
                             <tool id="com.ti.ccstudio.buildDefinitions.C6000_8.5.hex.2018604886" name="C6000 Hex Utility" superClass="com.ti.ccstudio.buildDefinitions.C6000_8.5.hex"/>
-                            <tool id="com.ti.ccstudio.buildDefinitions.sysConfig.1714211531" name="SysConfig" superClass="com.ti.ccstudio.buildDefinitions.sysConfig">
+                            <tool commandLinePattern="&quot;${CCE_INSTALL_ROOT}/tools/node/node&quot; &quot;${PROJECT_LOC}/../scripts/ccs_sysconfig.cjs&quot; --cli &quot;${SYSCONFIG_TOOL_ROOT}/dist/cli.js&quot; --core dss --root &quot;${PROJECT_LOC}/..&quot; -- ${flags}" id="com.ti.ccstudio.buildDefinitions.sysConfig.1714211531" name="SysConfig" superClass="com.ti.ccstudio.buildDefinitions.sysConfig">
                                 <option id="com.ti.ccstudio.buildDefinitions.sysConfig.PRODUCTS.2033600324" superClass="com.ti.ccstudio.buildDefinitions.sysConfig.PRODUCTS" valueType="stringList">
                                     <listOptionValue value="${SYSCONFIG_TOOL_SYSCONFIG_MANIFEST}"/>
                                     <listOptionValue value="${COM_TI_MCU_PLUS_SDK_AWR294X_SYSCONFIG_MANIFEST}"/>
@@ -334,6 +337,9 @@
                             </tool>
                         </toolChain>
                     </folderInfo>
+                    <sourceEntries>
+                        <entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=""/>
+                    </sourceEntries>
                 </configuration>
             </storageModule>
             <storageModule moduleId="org.eclipse.cdt.core.externalSettings"/>

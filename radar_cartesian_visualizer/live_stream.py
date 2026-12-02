@@ -239,8 +239,14 @@ class RangeProcessor:
         if self.geometry is None:
             self.geometry = geometry
             p = self.profile
-            if p is not None and geometry != (p.chirps, p.samples, p.rx_mask):
-                self.error = "ADC1 sample count, chirps/frame or RX mask does not match --adc-cfg."
+            # Firmware may stream fewer RX channels than radar processing uses.
+            # FFT reshaping already uses the mask carried in the ADC1 record.
+            if p is not None and (record.chirps != p.chirps or record.samples != p.samples
+                    or not record.rx_mask or record.rx_mask & ~p.rx_mask):
+                self.error = ("ADC1/profile mismatch: stream "
+                    f"samples={record.samples}, chirps={record.chirps}, RX=0x{record.rx_mask:X}; "
+                    f"profile samples={p.samples}, chirps={p.chirps}, RX=0x{p.rx_mask:X} "
+                    "(stream RX must be a nonempty subset).")
         self.frame = record.frame
         if record.chirp <= self.last_chirp:
             return columns

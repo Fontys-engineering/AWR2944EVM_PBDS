@@ -26,6 +26,7 @@ import threading
 import webbrowser
 import argparse
 import csv
+from collections import deque
 from datetime import datetime
 import http.server
 import socketserver
@@ -132,6 +133,7 @@ class RadarDataHub:
         self.csv_worker = None
         self.sim_worker = None
         self.adc_profile_worker = None
+        self.live_receiver_worker = None
         self.adc_config_name = ''
         self.adc_config_source = ''
 
@@ -278,6 +280,8 @@ class RadarDataHub:
             'client_count': len(self.ws_clients),
             'adc_config_name': self.adc_config_name,
             'adc_config_source': self.adc_config_source,
+            'live_receiver': (self.live_receiver_worker.get_receiver_status()
+                              if self.live_receiver_worker is not None else None),
         }
 
     def set_adc_profile_text(self, text, name):
@@ -308,7 +312,12 @@ class RadarDataHub:
 # Data Source Workers
 # ==============================================================================
 class RadarTcpWorker(threading.Thread):
-    """Listens on TCP port 7 for radar connections and processes streaming frames."""
+    """Drain TCP independently of FFT, browser sends and desktop callbacks.
+
+    Only complete parsed records enter the bounded processing queue. Overload
+    deliberately drops the newest complete record; TCP bytes are never skipped.
+    Counters are lifetime totals, separate from producer/network loss counters.
+    """
     def __init__(self, hub, host=DEFAULT_HOST, port=DEFAULT_PORT, adc_profile=None):
         super().__init__(daemon=True, name="RadarTcpWorker")
         self.hub = hub
@@ -317,22 +326,124 @@ class RadarTcpWorker(threading.Thread):
         self.connected_peer = None
         self.range_processor = RangeProcessor(adc_profile)
         self.last_kind = None
+        self.processing_queue_size = 256
+        self._records = deque()
+        self._condition = threading.Condition()
+        self._generation = 0
+        self._processing_stopped = False
+        self._received_records = 0
+        self._processed_records = 0
+        self._processing_dropped_records = 0
+        self._transition_discarded_records = 0
+        self._processing_errors = 0
+        self.hub.live_receiver_worker = self
+        self.processing_thread = threading.Thread(
+            target=self._process_records, daemon=True, name='RadarProcessingWorker')
 
     def set_profile(self, profile, name):
-        self.range_processor = RangeProcessor(profile)
-        self.profile_name = name
+        processor = RangeProcessor(profile)
+        with self._condition:
+            self.range_processor = processor
+            self.profile_name = name
+            self._invalidate_pending()
+
+    def get_receiver_status(self):
+        """Snapshot receive/processing health without waiting for any consumer."""
+        with self._condition:
+            return {
+                'received_records': self._received_records,
+                'processed_records': self._processed_records,
+                'queued_records': len(self._records),
+                'queue_capacity_records': self.processing_queue_size,
+                'processing_dropped_records': self._processing_dropped_records,
+                'transition_discarded_records': self._transition_discarded_records,
+                'processing_errors': self._processing_errors,
+                'drop_policy': 'drop_newest_complete_record',
+            }
+
+    def _invalidate_pending(self):
+        # Caller holds the condition. Never reset a processor from the receiver:
+        # an FFT may still be using it. The consumer resets at generation change.
+        self._generation += 1
+        self._transition_discarded_records += len(self._records)
+        self._records.clear()
+        self._condition.notify_all()
+
+    def _enqueue_record(self, kind, data):
+        with self._condition:
+            self._received_records += 1
+            if len(self._records) >= self.processing_queue_size:
+                self._processing_dropped_records += 1
+                return
+            self._records.append((self._generation, kind, data))
+            self._condition.notify()
+
+    def _process_records(self):
+        generation = None
+        while True:
+            with self._condition:
+                while not self._records and not self._processing_stopped:
+                    self._condition.wait(0.1)
+                if self._processing_stopped:
+                    return
+                item_generation, kind, data = self._records.popleft()
+                processor = self.range_processor
+            if not self._is_live() or item_generation != self._generation:
+                with self._condition:
+                    self._transition_discarded_records += 1
+                continue
+            if generation != item_generation:
+                processor.reset()
+                self.last_kind = None
+                generation = item_generation
+            try:
+                if self.last_kind == 'adc' and kind != 'adc':
+                    processor.reset()
+                self.last_kind = kind
+                if kind == 'frame':
+                    self.hub.broadcast_frame(data)
+                elif kind == 'plasma':
+                    self.hub.broadcast_live_telemetry(kind, data)
+                else:
+                    for column in processor.push(data):
+                        if not self._is_live() or item_generation != self._generation:
+                            break
+                        self.hub.broadcast_live_telemetry('adc', column)
+                with self._condition:
+                    self._processed_records += 1
+            except Exception as error:
+                with self._condition:
+                    self._processing_errors += 1
+                processor.reset()
+                print(f"{Colors.RED}[!] Radar processing error: {error}{Colors.RESET}")
 
     def _is_live(self):
         return self.hub.running and self.hub.mode == 'live'
 
     def run(self):
+        self.processing_thread.start()
+        try:
+            self._receive_loop()
+        finally:
+            with self._condition:
+                self._invalidate_pending()
+                self._processing_stopped = True
+                self._condition.notify_all()
+            # A third-party desktop callback may not return. Do not let it hold
+            # socket shutdown hostage; the processing thread is a daemon.
+            self.processing_thread.join(timeout=1.0)
+
+    def _receive_loop(self):
+        was_live = self._is_live()
         while self.hub.running:
             if self.hub.mode != 'live':
-                if self.last_kind == 'adc':
-                    self.range_processor.reset()
-                self.last_kind = None
+                if was_live:
+                    with self._condition:
+                        self._invalidate_pending()
+                    was_live = False
                 time.sleep(0.5)
                 continue
+            was_live = True
 
             try:
                 with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_sock:
@@ -354,21 +465,14 @@ class RadarTcpWorker(threading.Thread):
                         except socket.timeout:
                             continue
 
+                        with self._condition:
+                            self._invalidate_pending()
                         self.connected_peer = addr
                         print(f"{Colors.BOLD}{Colors.GREEN}[+] SUCCESS: Radar connected from {addr[0]}:{addr[1]}{Colors.RESET}")
 
                         try:
                             for kind, data in read_records(conn, self._is_live):
-                                if self.last_kind == 'adc' and kind != 'adc':
-                                    self.range_processor.reset()
-                                self.last_kind = kind
-                                if kind == 'frame':
-                                    self.hub.broadcast_frame(data)
-                                elif kind == 'plasma':
-                                    self.hub.broadcast_live_telemetry(kind, data)
-                                else:
-                                    for column in self.range_processor.push(data):
-                                        self.hub.broadcast_live_telemetry('adc', column)
+                                self._enqueue_record(kind, data)
 
                         except (ConnectionError, EOFError, ValueError) as error:
                             print(f"{Colors.RED}[!] Radar stream ended: {error}{Colors.RESET}")

@@ -80,6 +80,23 @@ class LiveStreamTests(unittest.TestCase):
         self.assertEqual(third["missing_chirps"], 142)  # 47 + 48 + 47
         self.assertAlmostEqual(third["time_s"], 0.066666)
 
+    def test_streamed_rx_subset_of_configured_channels_plots(self):
+        profile = live_stream.RangeProfile(5_070_000, 70e12, 0.1, 272, 15, 48)
+        tone = [round(8000 * math.sin(2 * math.pi * 29 * n / 272)) for n in range(272)]
+        record = live_stream.AdcRecord(1, 47, 272, 3, 48,
+            struct.pack('<544h', *(tone * 2)))
+        column, = live_stream.RangeProcessor(profile).push(record)
+        self.assertNotIn('error', column)
+        self.assertEqual(max(range(len(column['dbfs'])), key=column['dbfs'].__getitem__), 29)
+
+    def test_mismatched_geometry_still_rejected(self):
+        profile = live_stream.RangeProfile(5_070_000, 70e12, 0.1, 272, 3, 48)
+        for samples, mask, chirps in [(270, 3, 48), (272, 3, 47), (272, 4, 48)]:
+            record = live_stream.AdcRecord(1, chirps - 1, samples, mask, chirps,
+                bytes(2 * samples * mask.bit_count()))
+            column, = live_stream.RangeProcessor(profile).push(record)
+            self.assertIn('error', column)
+
     def test_incomplete_frame_is_flushed_before_next_frame(self):
         profile = live_stream.read_profile(
             Path(__file__).resolve().parent.parent / "scripts/cfg/plasma_capture.cfg")

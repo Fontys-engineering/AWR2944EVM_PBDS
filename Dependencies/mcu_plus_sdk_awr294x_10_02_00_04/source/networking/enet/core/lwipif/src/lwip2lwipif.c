@@ -205,6 +205,21 @@ uint32_t LWIPIF_LWIP_getChkSumInfo(struct pbuf *p)
     const uint32_t ipPktHdrLen     = (IPH_HL(pIpPkt) << 2)  /* multiply by 4 */;
     const uint32_t ipPktPayloadLen = lwip_ntohs(IPH_LEN(pIpPkt)) - ipPktHdrLen;
     const uint32_t protocolType    = IPH_PROTO(pIpPkt);
+    /* A completed software TCP checksum can legitimately be zero. Do not
+     * reinterpret it as a request for hardware offload or prepend checksum
+     * metadata when lwIP is configured to generate checksums globally. */
+#if CHECKSUM_GEN_TCP && !LWIP_CHECKSUM_CTRL_PER_NETIF
+    if (protocolType == IP_PROTO_TCP)
+    {
+        return 0U;
+    }
+#endif
+#if CHECKSUM_GEN_UDP && !LWIP_CHECKSUM_CTRL_PER_NETIF
+    if (protocolType == IP_PROTO_UDP)
+    {
+        return 0U;
+    }
+#endif
     ip_addr_t srcIp;
     ip_addr_t dstIp;
 

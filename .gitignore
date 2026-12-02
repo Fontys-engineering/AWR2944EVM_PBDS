@@ -11,3 +11,6 @@ record_data/
 # command line build output and per-machine overrides (see host.mk)
 /out/
 /local.mk
+
+# SDK checksum adapter build intermediates
+/Dependencies/mcu_plus_sdk_awr294x_10_02_00_04/source/networking/enet/obj/

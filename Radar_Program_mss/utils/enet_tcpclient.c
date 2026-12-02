@@ -47,6 +47,7 @@
 #include "enet/adcbuf_enet.h"
 #include "enet/enet_stream_mode.h"
 #include "enet/plasma_enet_test.h"
+#include "enet_adc_write.h"
 
 #ifdef SOC_AWR294X
 #include <ti/demo/awr294x/mmw/mss/mmw_mss.h>
@@ -139,10 +140,30 @@ static uint8_t sAdcBatch[ADC_ENET_BATCH_RECORDS * ADC_ENET_RECORD_MAX_BYTES]
     __attribute__((aligned(128), section(".bss.dss_l3")));
 #endif
 
+/* No lwIP send-timeout option is needed: the precompiled netconn ABI stays
+ * unchanged and this task bounds retries using its own progress deadline. */
+#define ADC_WRITE_NO_PROGRESS_US (2000000U)
+#define ADC_WRITE_RETRY_US       (1000U)
+
+static AdcWriteIoResult AppTcp_writeAdc(void *connection, const void *data,
+                                       size_t bytes, size_t *written)
+{
+    err_t err = netconn_write_partly((struct netconn *)connection, data, bytes,
+                                     NETCONN_COPY | NETCONN_DONTBLOCK, written);
+    if (err == ERR_OK)
+        return ADC_WRITE_IO_OK;
+    if (err == ERR_MEM || err == ERR_WOULDBLOCK)
+        return ADC_WRITE_IO_RETRY;
+    return ADC_WRITE_IO_FATAL;
+}
+
 static void AppTcp_simpleclient(void *pArg)
 {
     struct netconn *pConn = NULL;
     bool rawConnection = false;
+    uint8_t connectionPath = ENET_STREAM_PATH_BOTH;
+    uint32_t pendingRecords = 0U;
+    AdcWriteProgress adcWrite = {0};
     (void)pArg;
     SemaphoreP_pend(&gMmwMssMCB.enetCfg.EnetCfgDoneSemHandle,
                     SystemP_WAIT_FOREVER);
@@ -150,6 +171,11 @@ static void AppTcp_simpleclient(void *pArg)
     {
         if (!AppTcp_isEthernetEnabled())
         {
+            if (pendingRecords != 0U)
+            {
+                AdcEnet_recordWriteResult(false, pendingRecords);
+                pendingRecords = 0U;
+            }
             if (pConn != NULL)
             {
                 netconn_delete(pConn);
@@ -163,8 +189,14 @@ static void AppTcp_simpleclient(void *pArg)
         const bool rawAdc = mode == ENET_STREAM_MODE_ADCBUF;
 
         /* The PC can choose a decoder per connection when entering/leaving ADC mode. */
-        if (pConn != NULL && rawConnection != rawAdc)
+        if (pConn != NULL && (rawConnection != rawAdc ||
+            (rawConnection && connectionPath != AppTcp_getStreamPath())))
         {
+            if (pendingRecords != 0U)
+            {
+                AdcEnet_recordWriteResult(false, pendingRecords);
+                pendingRecords = 0U;
+            }
             netconn_delete(pConn);
             pConn = NULL;
         }
@@ -182,6 +214,7 @@ static void AppTcp_simpleclient(void *pArg)
                 ClockP_usleep(500000U);
             }
             rawConnection = rawAdc;
+            connectionPath = AppTcp_getStreamPath();
             continue;
         }
 
@@ -195,32 +228,50 @@ static void AppTcp_simpleclient(void *pArg)
                 gEnetStreamObjData.ready = 0U;
                 ++gEnetStats.sendFailed;
             }
-            size_t batchBytes = 0U;
-            uint32_t batchRecords = 0U;
-            while (batchRecords < ADC_ENET_BATCH_RECORDS)
+            if (pendingRecords == 0U)
             {
-                size_t recordBytes;
-                const void *record = AdcEnet_peek(&recordBytes);
-                if (record == NULL)
-                    break;
-                if (batchBytes + recordBytes > sizeof(sAdcBatch))
-                    break;
-                memcpy(sAdcBatch + batchBytes, record, recordBytes);
-                batchBytes += recordBytes;
-                ++batchRecords;
-                AdcEnet_release();
+                size_t batchBytes = 0U;
+                while (pendingRecords < ADC_ENET_BATCH_RECORDS)
+                {
+                    size_t recordBytes;
+                    const void *record = AdcEnet_peek(&recordBytes);
+                    if (record == NULL)
+                        break;
+                    if (batchBytes + recordBytes > sizeof(sAdcBatch))
+                        break;
+                    memcpy(sAdcBatch + batchBytes, record, recordBytes);
+                    batchBytes += recordBytes;
+                    ++pendingRecords;
+                    AdcEnet_release();
+                }
+                if (pendingRecords != 0U)
+                {
+                    AdcWrite_begin(&adcWrite, batchBytes, ClockP_getTimeUsec());
+                    AdcEnet_recordWriteStart(pendingRecords);
+                }
             }
-            if (batchRecords == 0U)
+            if (pendingRecords == 0U)
             {
                 SemaphoreP_pend(&objDataSemaphoreHandle, SystemP_WAIT_FOREVER);
                 continue;
             }
-            expected = batchBytes;
-            /* Wait for send space in this task while ADC capture runs separately. */
-            AdcEnet_recordWriteStart(batchRecords);
-            err = netconn_write(pConn, sAdcBatch, expected, NETCONN_COPY);
-            written = (err == ERR_OK) ? expected : 0U;
-            AdcEnet_recordWriteResult(err == ERR_OK, batchRecords);
+            const AdcWriteResult result = AdcWrite_step(&adcWrite, sAdcBatch,
+                ClockP_getTimeUsec(), ADC_WRITE_NO_PROGRESS_US, AppTcp_writeAdc, pConn);
+            if (result == ADC_WRITE_PENDING)
+            {
+                /* Retain this batch and offset. Recheck mode/path after yielding. */
+                ClockP_usleep(ADC_WRITE_RETRY_US);
+                continue;
+            }
+            AdcEnet_recordWriteResult(result == ADC_WRITE_COMPLETE, pendingRecords);
+            pendingRecords = 0U;
+            if (result == ADC_WRITE_FAILED)
+            {
+                /* Drop the unsent suffix; a new stream starts with a whole record. */
+                netconn_delete(pConn);
+                pConn = NULL;
+            }
+            continue;
         }
         else
         {
@@ -260,9 +311,8 @@ static void AppTcp_simpleclient(void *pArg)
             }
             gEnetStreamObjData.ready = 0U;
         }
-        /* The nonblocking modes can drop on backpressure before sending bytes.
-         * A partial record requires a fresh TCP stream. A failed ADC write
-         * also requires a fresh stream because its byte count is unknown. */
+        /* Cartesian/test modes can drop on backpressure before sending bytes.
+         * A partial record requires a fresh TCP stream. */
         if ((err == ERR_OK) && (written == expected))
         {
             if (!rawAdc)

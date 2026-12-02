@@ -24,7 +24,7 @@ else
     Q := @
 endif
 
-.PHONY: all mss dss syscfg clean
+.PHONY: all mss dss syscfg clean enet-lwipif
 all: $(OUT)/Radar_Program.appimage
 
 ###############################################################################
@@ -33,7 +33,7 @@ all: $(OUT)/Radar_Program.appimage
 # Both cores must go through SysConfig in a single run, otherwise the IPC
 # shared-memory layout between R5F and C66x is generated empty.
 ###############################################################################
-MSS_SYSCFG ?= $(MSS_DIR)/mss/mss_enet.syscfg
+MSS_SYSCFG ?= $(MSS_DIR)/mss/mss.syscfg
 DSS_SYSCFG ?= $(DSS_DIR)/dss/dss.syscfg
 MSS_GEN    := $(MSS_DIR)/mss/mssgenerated
 DSS_GEN    := $(DSS_DIR)/dss/dssgenerated
@@ -144,29 +144,37 @@ MSS_LIBS := \
     $(NETWORK_PATH)/lwip/lib/lwip-freertos.awr294x.r5f.ti-arm-clang.debug.lib \
     $(MMWAVE_AWR294X_DFP_INSTALL_PATH)/ti/control/mmwavelink/lib/mmwavelink_r5f.lib
 
+# Rebuild the checksum adapter before linking; SDK make tracks its sources.
+ENET_LWIPIF_LIB := $(NETWORK_PATH)/enet/lib/lwipif-cpsw-freertos.awr294x.r5f.ti-arm-clang.debug.lib
+enet-lwipif:
+	$(Q)$(MAKE) -C $(NETWORK_PATH)/enet -f makefile.lwipif-cpsw-freertos.awr294x.r5f.ti-arm-clang PROFILE=debug CCS_PATH=$(CCS_PATH) CGT_TI_ARM_CLANG_PATH=$(CGT_ARM_PATH)
+
+$(ENET_LWIPIF_LIB): | enet-lwipif ;
+
 MSS_LDFLAGS := -Wl,-m$(OUT)/mss/Radar_Program_mss.map $(addprefix -Wl$(comma)-i,$(MSS_LIBDIRS)) \
                -Wl,--reread_libs -Wl,--diag_suppress=10063 -Wl,--diag_wrap=off -Wl,--display_error_number \
                -Wl,--warn_sections -Wl,--ram_model -Wl,--zero_init=on -Wl,--use_memcpy=fast -Wl,--use_memset=fast
 
 MSS_OBJS := $(addprefix $(OUT)/mss/,$(notdir $(filter-out $(MSS_GEN)/%,$(MSS_SRCS:.c=.o)))) \
             $(addprefix $(OUT)/mss/gen/,$(GEN_SRCS:.c=.o))
-vpath %.c $(sort $(dir $(filter-out $(MSS_GEN)/%,$(MSS_SRCS))))
+$(foreach src,$(filter-out $(MSS_GEN)/%,$(MSS_SRCS)),$(eval $(OUT)/mss/$(notdir $(src:.c=.o)): $(src)))
 
 $(OUT)/mss/gen/%.o: $(MSS_GEN)/%.c | $(SYSCFG_OK)
 	@echo "CC  [mss]  $(notdir $<)"
 	$(Q)$(MKDIR) $(@D)
 	$(Q)$(MSS_CC) -c $(MSS_CFLAGS) -MMD -MP -MF $(@:.o=.d) -MT $@ -o $@ $<
 
-$(OUT)/mss/%.o: %.c | $(SYSCFG_OK)
-	@echo "CC  [mss]  $(notdir $<)"
+$(filter-out $(OUT)/mss/gen/%,$(MSS_OBJS)): Makefile host.mk | $(SYSCFG_OK)
+	@echo "CC  [mss]  $(notdir $(@:.o=.c))"
 	$(Q)$(MKDIR) $(@D)
-	$(Q)$(MSS_CC) -c $(MSS_CFLAGS) -MMD -MP -MF $(@:.o=.d) -MT $@ -o $@ $<
+	$(Q)$(MSS_CC) -c $(MSS_CFLAGS) -MMD -MP -MF $(@:.o=.d) -MT $@ -o $@ $(filter %/$(notdir $(@:.o=.c)),$(MSS_SRCS))
 
-$(OUT)/mss/Radar_Program_mss.xer5f: $(MSS_OBJS) $(MSS_CMDS)
+$(OUT)/mss/Radar_Program_mss.xer5f: $(MSS_OBJS) $(MSS_CMDS) $(ENET_LWIPIF_LIB)
 	@echo "LD  [mss]  $(notdir $@)"
 	$(Q)$(MSS_CC) $(MSS_CFLAGS) $(MSS_LDFLAGS) -o $@ $(MSS_OBJS) $(MSS_CMDS) $(addprefix -Wl$(comma)-l,$(MSS_LIBS))
 
 $(OUT)/mss/Radar_Program_mss.rprc: $(OUT)/mss/Radar_Program_mss.xer5f
+	$(Q)$(RMDIR) $(<:.xer5f=_strip.xer5f)
 	$(Q)$(CGT_ARM_PATH)/bin/tiarmstrip -p $< -o=$(<:.xer5f=_strip.xer5f)
 	$(Q)$(NODE) $(MCU_PLUS_SDK_PATH)/tools/boot/out2rprc/elf2rprc.js $(<:.xer5f=_strip.xer5f) $@
 
@@ -248,6 +256,7 @@ $(OUT)/dss/Radar_Program_dss.xe66: $(DSS_OBJS) $(DSS_CMDS)
 	$(Q)$(DSS_CC) $(DSS_CFLAGS) $(DSS_LDFLAGS) -o $@ $(DSS_OBJS) $(DSS_CMDS) $(addprefix -l,$(DSS_LIBS))
 
 $(OUT)/dss/Radar_Program_dss.rprc: $(OUT)/dss/Radar_Program_dss.xe66
+	$(Q)$(RMDIR) $(<:.xe66=_strip.xe66)
 	$(Q)$(CGT_C6X_PATH)/bin/strip6x -p $< -o=$(<:.xe66=_strip.xe66)
 	$(Q)$(NODE) $(MCU_PLUS_SDK_PATH)/tools/boot/out2rprc/elf2rprc.js $(<:.xe66=_strip.xe66) $@
 
