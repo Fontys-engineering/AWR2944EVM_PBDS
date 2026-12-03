@@ -24,7 +24,7 @@ As part of client's request, we're developing the live output to be through Ethe
 | ------ | ------------------------------------------------------------------------------------------------------- |
 | Mete   | RF front-end config, processing chain (DSS), measurement extraction, producing frame records on the MSS |
 | Vlad   | Ethernet streaming on the MSS: lwIP/CPSW, wire protocol, host receiver. Replaces LVDS.                  |
-| Shared | Handoff contract ([07](07_data_handoff_contract.md)) init order ([08](08_init_and_config.md))           |
+| Shared | Handoff contract ([07](07_data_handoff.md)) init order ([08](08_init_and_config.md))           |
 
 ## Intro physics primer
 
@@ -60,7 +60,7 @@ This is self researched, not given by client specifically but relevant to how we
 
 ## AWR2944 limits relevant to us
 
-Table below focuses mainly on the RF frontend limit. But we also know that Ethernet data format should be raw ADC samples.  
+Table below focuses mainly on the RF frontend limit. Ethernet carries `Plasma_Record`s for the measurement and, as a separate mode, raw ADC samples ([12](12_ethernet_drop_statistics.md)).
 
 | Parameter    | Consequence                                               |
 | ------------ | --------------------------------------------------------- |
@@ -84,5 +84,6 @@ This refers to the PoA made by our group.
 | Transport                              | PoA                         | TCP                                                                            |
 | Range-profile streaming rate           | EthernetPlasma.pdf (target) | 512–2048 bins × 16 bit at 100–1000 Hz, ≥ 60 FPS without drops                  |
 | Update rate / accuracy / range window  |                             | Best possible. Unknown as of now.                                              |
-| Expected plasma density                |                             | Research from EAST toakmak for ITER development provides somewhat info.        |
+| Expected plasma density                | DIFFER Thomson, Nov 2026    | 0.56–1.37×10²⁰ m⁻³ peak (about 0.7–1.8 × n_c at 78.75 GHz), column ~10 mm FWHM. ITER values still to research. |
 | Calibration of the SMA/waveguide delay | PoA §2.2                    | Required. Handled by a reference/offset in [05](05_measurement_algorithms.md). |
+| Design target                          | Team decision, Nov 2026     | ITER tokamak geometry: longer range than the DIFFER chamber (far wall ~50 cm), so configs like 2/10 rather than the 1.5 m hires cfg. |

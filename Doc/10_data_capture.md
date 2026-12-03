@@ -2,7 +2,9 @@
 
 How to record raw ADC data from the AWR2944EVM with a DCA1000EVM, while the current demo firmware runs. No firmware changes are needed: the demo's LVDS streaming (`Radar_Program_mss/mss/mmw_lvds_stream.c`, TI code) is always compiled in and is switched on by one cfg line.
 
-**Not verified on our hardware yet.** Do a bench dry run (section 7) before a measurement session.
+**Used at the DIFFER campaign (2–4 Nov 2026):** 0 lost packets across all day-3 captures. The data and its analysis are in `../FREAK`. Do a bench dry run (section 7) before a measurement session.
+
+Without a DCA1000, raw ADC can also go over Ethernet (`enetTestMode 2`, first 2 RX, lower rate; see [12](12_ethernet_drop_statistics.md)).
 
 ## 1. What gets captured
 
@@ -78,7 +80,7 @@ DCA1000EVM_CLI_Control.exe start_record cf.json
 DCA1000EVM_CLI_Control.exe stop_record cf.json
 ```
 
-**Linux (fallback, untested on hardware)**, `../FREAK/tools/dca1000_ctl.py` (Python 3, stdlib only):
+**Linux** (used for all DIFFER captures), `../FREAK/tools/dca1000_ctl.py` (Python 3, stdlib only):
 
 ```
 ../FREAK/tools/dca1000_ctl.py fpga

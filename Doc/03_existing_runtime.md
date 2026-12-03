@@ -23,7 +23,7 @@ DSS has the interactions described above ^^^
       - creates the semaphores `DPMstart`, `DPMstop`, `DPMioctl`, `UartExport` and `demoInitTaskComplete`
       - `MMWave_init` (RS:3508), then `MMWave_sync` (RS:3523)
    2. `initCtrlTask()` (RS:3534)
-   3. ~~`initEnetTask()`~~, commented out
+   3. `PlasmaMss_init()` (plasma defaults), then `initEnetTask()` under `ENET_STREAM` (was commented out in the original code)
    4. `initDPMTask()` (RS:3569):
       - `DPM_init(REMOTE, reportFxn)`
       - polls `DPM_synch` every 1 ms

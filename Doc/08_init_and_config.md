@@ -2,6 +2,11 @@
 
 ## Target init sequence
 
+> **Today (2026-12):** `setupInit → initCtrlTask → PlasmaMss_init → initEnetTask (ENET_STREAM) → initDPMTask → initUartTask → MmwDemo_CLIInit`.
+> - `PlasmaMss_init` only sets the `Plasma_Cfg` defaults. There is no ring yet.
+> - `Net_init` is Vlad's `initEnetTask`.
+> - The steps below are the target.
+
 **MSS** — `MmwDemo_initTask` (`mss_main.c:134`). New steps are marked with **[THIS IS NEW]**.
 
 ```
@@ -41,7 +46,7 @@ sequenceDiagram
   participant DPM as MSS DPM / DSS DPC
   Host->>CLI: sensorStop / flushCfg (if running)
   Host->>CLI: dfeDataOutputMode, channelCfg, adcCfg, profileCfg×K, chirpCfg, frameCfg|advFrameCfg+subFrameCfg×K, adcbufCfg, guiMonitor(0s), clutterRemoval 0, calibDcRangeSig 0 ...
-  Host->>CLI: plasmaCfg ... / plasmaCal ...
+  Host->>CLI: plasmaCfg ... / plasmaCalib ... / plasmaGeom ... / plasmaSteer ...
   Note over CLI: stored in gPlasmaCfg (own struct, NOT MmwDemo_CfgUpdate)
   Host->>CLI: sensorStart
   CLI->>DPM: MmwDemo_dataPathConfig → PRE_START_COMMON/PRE_START ioctls (TI)
@@ -51,9 +56,12 @@ sequenceDiagram
 
 ### Custom DPM ioctl
 
+**Not implemented yet.** The PoC keeps all plasma config on the MSS.
+
 - `#define PLASMA_IOCTL_CFG (DPM_CMD_DPC_START_INDEX + 100U)`, defined in `plasma_types.h`. TI uses +0…+15.
 - The MSS sends it with `MmwDemo_DPM_ioctl_blocking`, and it is handled in the local `objectdetection.c` ioctl switch.
-- Payload: `Plasma_Cfg` (+ `subFrameIdx`). Keep it ≤ the DPM ioctl argument limit **[TODO TODO TODO check size limit in dpm.h]**.
+- Payload: `Plasma_Cfg` (+ `subFrameIdx`). The limit is `DPM_MAX_DPC_DATA = 512` B (`dpm.h:258`); `Plasma_Cfg` is 28 B.
+- Handle it **before** the per-subframe `else` branch of `DPC_ObjectDetection_ioctl`. That branch reads the first byte as the subframe index, so `subFrameIdx = -1` would index `subFrameObj[255]`.
 - Fallback if forwarding fails: carry `Plasma_Cfg` in an unused region of HSRAM written by the MSS before `DPM_start`.
 
 ## Added new CLI commands
@@ -63,8 +71,18 @@ Registered via `PlasmaCli_register`. Values are stored in `gPlasmaCfg` on the MS
 | Command       | Args                                                                                              | Static/dynamic                                              |
 | ------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | `plasmaCfg`   | `<subFrameIdx\|-1> <gateMinM> <gateMaxM> <snrThrDb> <nPhaseBins> <objDetEnable 0/1> <outputMask>` | gate, threshold: dynamic. nPhaseBins, objDetEnable: static. |
-| `plasmaCal`   | `<rangeOffsetM> [<phaseOffsetRad>]`                                                               | dynamic                                                     |
-| `plasmaStats` |                                                                                                   | Prints `PlasmaStream_getStats` and the DSS cycle counts     |
+| `plasmaCalib` | `<rangeOffsetM> [<phaseOffsetRad>]`                                                               | dynamic                                                     |
+| `plasmaGeom`  | `<flangeM> <wallM> <searchM> [<plasmaM>]`                                                         | dynamic. Hints for the flange/wall search; `plasmaM` fixes the plasma bin |
+| `plasmaSteer` | `<azDeg>` \| `off` \| `scan`                                                                     | angle: dynamic, but the first enable needs `sensorStop`/`sensorStart` (heatmap) |
+| `plasmaStats` |                                                                                                   | Prints the config and the last flange/plasma/wall peaks. Target: also `PlasmaStream_getStats` and DSS cycles |
+
+Today, `plasmaCfg` only uses `snrThrDb`. The gate, `nPhaseBins`, `objDetEnable`
+and `outputMask` are stored but not used yet, and `plasmaGeom` sets the search
+window. See [13](13_plasma_poc.md).
+
+Ethernet commands (Vlad) are `enetStreamCfg`, `enetTestMode 0|1|2`,
+`streamPath 0|1|2` and `enetStats`. See [11](11_ethernet_stream.md) and
+[12](12_ethernet_drop_statistics.md).
 
 - `outputMask` bits: 0 `RANGE_PROFILE`, 1 `IQ_TAPS`, 2 `DIAG`, 3 `UART_TLV` (keep the TI UART output on).
 - `CLI_MAX_CMD` is 40 (`SDK/ti/utils/cli/cli.h:117`). Count the table entries after adding these.
@@ -111,7 +129,7 @@ adcbufCfg -1 1 1 1 1              % real, non-interleaved, chirpThreshold 1
 profileCfg 0 76.5 7 5 50 0 0 80 1 512 12800 0 0 30
 chirpCfg 0 0 0 0 0 0 0 1
 frameCfg 0 0 64 0 10 1 0          % 64 loops, infinite, 10 ms
-guiMonitor -1 0 0 0 0 0 0         % TI UART TLVs off
+guiMonitor -1 1 0 0 0 0 0         % detected objects on (PoC needs CFAR); profile TLVs off
 cfarCfg -1 0 2 8 4 3 0 15 1       % required by TI parser even if objDet disabled
 cfarCfg -1 1 0 4 2 3 1 15 1
 multiObjBeamForming -1 0 0.5
@@ -125,7 +143,10 @@ cfarFovCfg -1 0 0 12
 cfarFovCfg -1 1 -17 17
 lvdsStreamCfg -1 0 0 0            % LVDS off. Raw ADC capture: -1 0 1 0, see Doc/10
 plasmaCfg -1 0.3 8.0 12 3 0 7
-plasmaCal 0.000
+plasmaCalib 0.000
+plasmaGeom 0.55 1.50 0.10         % flange, wall, search half-width [m]: set to the setup
+enetStreamCfg 1 192 168 1 10      % PC listener address
+enetTestMode 1                    % Plasma_Record stream
 sensorStart
 ```
 

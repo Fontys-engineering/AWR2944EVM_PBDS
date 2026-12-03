@@ -12,6 +12,13 @@ This is the interface between the plasma measurement code and the Ethernet strea
 
 ## Mechanism
 
+> **Status (2026-12):** the ring below is **not implemented yet**. Today
+> Vlad's sender uses one record buffer: the producer fills it only when the
+> previous record has been sent, otherwise it counts a drop
+> ([12](12_ethernet_drop_statistics.md)). The record is built in
+> `Radar_Program_mss/enet/plasma_enet_test.c` (max 2048 B) and sent by
+> `enetTestMode 1`. The layout below is the one in use.
+
 - **Single-producer / single-consumer ring** of `PLASMA_RING_SLOTS` pre-allocated, fixed-size slots in MSS L2 cache
 - Both tasks run on the same R5F core. The indices are `volatile uint32_t` with a compiler barrier, so no lock is needed.
 - **The producer never blocks.** If the ring is full, `acquireWrite()` returns NULL, and the producer increments `dropCount` and skips the frame (**drop-newest**). Drop-newest keeps the ring strictly SPSC: the producer never touches the read index.
@@ -82,6 +89,8 @@ Each section starts with `{u16 type; u16 rsvd; u32 bytes}`, 8 B, where `bytes` i
 | 6    | `STEERED_PROFILE` | same body as `RANGE_PROFILE`, level of the fixed beam (`plasmaSteer`). MSS PoC                                                             | like type 2                                             |
 
 - Which sections are present is chosen by `plasmaCfg outputMask` ([08](08_init_and_config.md)). `BOUNDARY` is always present.
+
+- **PoC:** `outputMask` is ignored. The MSS PoC sends `BOUNDARY`, `PEAKS`, `RANGE_PROFILE` and, when steered, `STEERED_PROFILE`. In `BOUNDARY` only `rangeM`, `peakBin` and `snrDb` are filled, and `snrDb` holds the plasma level minus the ROI median.
 
 - **The host must skip unknown section types** using `bytes`. That gives forward compatibility.
 

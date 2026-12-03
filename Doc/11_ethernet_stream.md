@@ -1,5 +1,16 @@
 # 11 - Ethernet stream: current implementation
 
+> **Partly superseded (2026-11) by [12](12_ethernet_drop_statistics.md) and
+> [13](13_plasma_poc.md).** What changed:
+> - The sender writes each record in **one** write, reconnects after errors,
+>   and counts drops (`enetStats`).
+> - Mode 1 now sends a real `Plasma_Record`: the header plus the plasma
+>   sections.
+> - Mode 2 streams raw ADC.
+> - `streamPath` selects LVDS, Ethernet or both.
+>
+> The PC setup and the CLI sequence below still apply.
+
 This page describes the **current MSS TCP client**, not the planned plasma record handoff in [07_data_handoff.md](07_data_handoff.md). The board is a TCP client. The PC must listen on port **7** before `enetStreamCfg` is sent. In the local setup, the board reports `192.168.1.200` and the PC Ethernet interface is `192.168.1.10`.
 
 ```mermaid
@@ -41,7 +52,8 @@ The mode command controls the TCP sender after a connection exists. It does not 
 | Mode | Bytes written for one queued result | Interpretation |
 | --- | --- | --- |
 | Cartesian (`0`) | First write: `uint32_t numObj` followed by `uint16_t dummy` (`0x0002`), **6 bytes**. Second write: `numObj * sizeof(DPIF_PointCloudCartesian)` bytes. | Each point is four little-endian 32-bit floats: `x, y, z, velocity` (16 bytes). The sender skips a result with `numObj == 0`. The legacy format has no magic or sequence number. |
-| Test (`1`) | One `netconn_write()` of **48 bytes**. | Fixed byte pattern `00 01 02 ... 2F`, repeated once per queued result. Its length equals `sizeof(Plasma_Record)`, but it is **not a serialized Plasma_Record** and contains no live plasma fields. |
+| Test (`1`) | ~~48-byte pattern `00 01 … 2F`~~ Now: one write of `totalBytes`. | A `Plasma_Record` (48 B header + sections, [07](07_data_handoff.md)). Decoded by `radar_cartesian_visualizer/live_stream.py`. |
+| Raw ADC (`2`) | One `ADC1` record per chirp, batched | 20 B header + int16 samples, first 2 RX ([12](12_ethernet_drop_statistics.md)) |
 
 TCP is a byte stream: either write may be split or coalesced into TCP segments. A Cartesian receiver must read exactly 6 header bytes, decode `numObj`, then read exactly `16 * numObj` payload bytes. It must not treat a single `recv()` or Wireshark packet as a complete record. The test pattern has fixed length but no framing for resynchronization after a lost starting offset.
 
@@ -51,7 +63,7 @@ TCP is a byte stream: either write may be split or coalesced into TCP segments. 
 - Added a capacity and `ready` check before the MSS copies a new point cloud. Busy or oversized Ethernet results are skipped without aborting the remaining UART TLVs.
 - Added the runtime `enetTestMode` CLI hook and `plasma_enet_test.c`. Mode 1 isolates TCP transport with known bytes; mode 0 preserves the Cartesian format.
 
-The Cartesian sender still uses **two** writes. A successful header write followed by a failed payload write can still desynchronize a receiver. The sender connects only once and has no reconnect loop or drop/error counters. A real `Plasma_Record` producer and consumer are not connected to this TCP path yet.
+~~The Cartesian sender still uses two writes, connects only once, and has no counters.~~ Fixed on the `adc-ethernet-work` branch ([12](12_ethernet_drop_statistics.md)).
 
 ## Current diagnostic checkpoint
 

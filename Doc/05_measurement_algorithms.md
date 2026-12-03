@@ -14,6 +14,20 @@ the (a) (b) (c) (d) are further explained below the table.
 
 ## (a) Boundary range spec
 
+> **Revised after DIFFER (Nov 2026).** In the vessel, the flange and the far
+> wall are the strongest returns, and the plasma is a dim peak between them.
+> A plain argmax inside a gate (steps 3–4 below) locks onto the flange or wall.
+> The working method is:
+> 1. find the flange and the wall near given hints;
+> 2. search the plasma only in the ROI between them;
+> 3. use a fixed beam steered at the plasma;
+> 4. report the plasma level at a fixed bin against the ROI median or a
+>    plasma-off background.
+>
+> See [06](06_target_architecture.md#dss-stage-plasmadsp_process) and the MSS
+> proof of concept in [13](13_plasma_poc.md). Steps 1, 2 and 5 below still
+> apply.
+
 As plasma's electron density gradulally increases towards the core, the earliest boundary detected will be captured. To find it we process the range FFT performed by demo code further to take the closes peak.
 
 1. **Input:** radar cube for the current frame (L3), shape `[1 Tx][Nc chirps][Nrx][Nr bins]`.
@@ -72,12 +86,14 @@ As plasma's electron density gradulally increases towards the core, the earliest
 | Chirps per frame             | 64 (1 Tx)                                                               | 32 per subframe                                      |
 | Frame period                 | 10 ms → 100 Hz                                                          | 4 subframes in 10 ms                                 |
 | Static clutter removal       | off                                                                     | off                                                  |
-| CFAR / AoA                   | off (`plasmaCfg` flag)                                                  | off                                                  |
+| CFAR / AoA                   | off (`plasmaCfg` flag); **on** for the MSS PoC, which needs the AoA heatmap | off                                                  |
 
 These values are examples. Validate them with TI's mmWave Sensing Estimator and with the frame-timing rule (active ≤ 50 % of the period). **[ TODO TODO TODO VERIFY]**
 
+The configs actually used at DIFFER (configs 2–10, shortrange hires/adcstep/BPM) and their derived numbers are in `../FREAK/information/radar_configs.md` and [cfg_comparison](cfg_comparison/config_2_vs_10.md).
+
 ## Calibration
 
-- **Range offset `R_cal`:** measure a metal plate at a known distance at the waveguide output. Store the result through the `plasmaCal` CLI command; it can optionally be persisted with the existing flash calib mechanism (`mmwdemo_flash.c`).
+- **Range offset `R_cal`:** measure a metal plate at a known distance at the waveguide output. Store the result through the `plasmaCalib` CLI command; it can optionally be persisted with the existing flash calib mechanism (`mmwdemo_flash.c`).
 - **Rx phase/gain:** use the existing `measureRangeBiasAndRxChanPhase` / `compRangeBiasAndRxChanPhase` path. It is already in the DPC.
 - **Vacuum reference (D3):** store the per-sub-band phase with no plasma present. Subtract it on the host.

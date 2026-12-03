@@ -1,6 +1,16 @@
 # 06 - Target Architecture (planned)
 
-This is where the show starts
+This is where the show starts.
+
+> **Status (2026-12):** this page is the **target**. The code today is an
+> interim proof of concept that runs the plasma stage on the MSS instead
+> ([13](13_plasma_poc.md)). [Interim architecture](#interim-architecture-proof-of-concept)
+> below lists what differs and how to get from there to here. The plasma stage
+> was revised after the DIFFER campaign (Nov 2026):
+> - The plasma is a weak return between the flange and the far wall, not the
+>   strongest peak in a gate.
+> - The stage therefore tracks the flange and the wall, steers a fixed beam,
+>   and measures the plasma against a background.
 
 ## Principles and rules
 
@@ -12,6 +22,7 @@ This is where the show starts
    Edits to TI files are limited to single-line hook calls. Nothing in `Dependencies/` is edited.
 4. **One-way, non-blocking handoff to Ethernet.** 
    The measurement path must never wait on the network. Frames are dropped with a counter rather than stalling the chain, because stalling makes the DPC assert (OD:511).
+   The MSS acknowledges each DSS result **before** it reads it (defect D4 in [02](02_existing_codebase.md)), so anything the MSS reads from DSS L3 must be read early, or copied by the DSS into HSRAM.
 5. **The DSS -> MSS -> Ethernet path is one frame record per (sub)frame.**
    UART TLV output is kept as a debug path and is optional.
 
@@ -101,7 +112,8 @@ note on link
   · frame nr, drop count
   sections
   · boundary: range, velocity, phase
-  · range profile
+  · peaks: flange, plasma, wall
+  · range profile (raw + steered)
   · raw IQ samples
 end note
 RING -down-> ETH  : next record
@@ -137,7 +149,7 @@ endlegend
 ```plantuml
 @startuml target-architecture-plantuml
 ' Detailed target architecture of the plasma reflectometer firmware (AWR2944).
-' PlantUML twin of target-architecture.dot. Source of truth: ../06_target_architecture.md, ../07_data_handoff_contract.md
+' PlantUML twin of target-architecture.dot. Source of truth: ../06_target_architecture.md, ../07_data_handoff.md
 ' Render:  plantuml -tpng target-architecture-plantuml.puml
 ' FreeRTOS priorities: HIGHER number = MORE important (0 = idle).
 
@@ -194,7 +206,7 @@ package "DSS - C66x DSP @ 360 MHz  (FreeRTOS · DPM task, prio 5)" as DSS #F4F8F
   rectangle "objectdetection.c - DPC  (local TI copy, hook edits)" as DPC #FFFAF3;line.dashed;line:D9822B {
     rectangle "**Range FFT**\n<size:11>rangeprocHWA · during chirps</size>" as RANGE $TI
     rectangle "**Doppler FFT**\n<size:11>dopplerprocHWA · inter-frame</size>" as DOPPLER $TI
-    rectangle "**PlasmaDsp_process**   <color:#2E6FD8>NEW STAGE</color>\n<size:11>range profile · gated peak + quadFit · R - R_cal</size>\n<size:11>coarse/fine velocity · IQ taps · atan2 + unwrap</size>" as PLASMADSP $OURS;line:2E6FD8;line.bold
+    rectangle "**PlasmaDsp_process**   <color:#2E6FD8>NEW STAGE</color>\n<size:11>range profile · flange/wall ROI · fixed steered beam (cube)</size>\n<size:11>plasma excess vs background · phase + velocity at plasma bin · IQ taps</size>" as PLASMADSP $OURS;line:2E6FD8;line.bold
     rectangle "**CFAR + AoA**\n<size:11>optional · objDetEnable = 0 by default</size>" as CFAR $OFF
   }
   rectangle "L3 buffers" as L3 #F4F8FF;line.dashed;line:AAAAAA;text:888888 {
@@ -219,7 +231,7 @@ package "MSS - Cortex-R5F  (FreeRTOS · higher prio number = more important)" as
   }
   rectangle "configuration" as COLCFG #F6FBF4;line.dashed;line:AAAAAA;text:888888 {
     rectangle "**mmWave control task**  [prio 10]\n<size:11>drives the BSS</size>" as CTRL $TI
-    rectangle "**CLI task**  [prio 7]\n<size:11>profileCfg · frameCfg · sensorStart/Stop</size>\n<size:11><color:#2E6FD8>+ plasma_cli.c: plasmaCfg · plasmaCal · plasmaStats</color></size>" as CLI $HOOK
+    rectangle "**CLI task**  [prio 7]\n<size:11>profileCfg · frameCfg · sensorStart/Stop</size>\n<size:11><color:#2E6FD8>+ plasma_cli.c: plasmaCfg · plasmaCalib · plasmaGeom · plasmaSteer · plasmaStats</color></size>" as CLI $HOOK
   }
 }
 
@@ -298,8 +310,21 @@ endlegend
 | `Radar_Program_mss/plasma/plasma_mss.{h,c}`    | MSS  |
 | `Radar_Program_mss/plasma/plasma_cli.{h,c}`    | MSS  |
 | `Radar_Program_mss/plasma/plasma_stream.{h,c}` | MSS  |
+| `Radar_Program_mss/plasma/plasma_proc.{h,c}`   | MSS today (PoC); its compute part moves into `plasma_dsp.c` |
+| `Radar_Program_mss/enet/*` (Vlad)              | MSS: record sender, raw ADC mode, stream mode/path ([12](12_ethernet_drop_statistics.md)) |
 
 ## Edits to TI files
+
+Status 2026-12: done in the PoC are the `mmw_cli.c` and `mss_main.c` hooks,
+the L3 split, and these extra edits:
+- `RadarSetup.c`: `PlasmaProc_configure` after the static config,
+  `PlasmaProc_run` + `PlasmaProc_appendSections` in the export task, heatmap
+  enable for `plasmaSteer`.
+- `objectdetection.c` (`DPC_ObjDet_AoAconfig`): pass the chirp-ordered Rx
+  phase compensation (TI bug).
+
+Vlad's sender replaced the stock ENET producer (D3 fixed). The DSS hooks below
+are **not done** yet.
 
 | File                                                            | Edit                                                                                                                                                                                                                                                                                                                                                                                  | Why              |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
@@ -308,32 +333,90 @@ endlegend
 | `Radar_Program_mss/utils/RadarSetup.c`                          | (1) In `MmwDemo_handleObjectDetResult` (RS:2380), call `PlasmaMss_onFrameResult(&gMmwMssMCB.ptrResult)` before `MmwDemo_transmitProcessedOutput`. (2) At the end of `MmwDemo_dataPathConfig` (RS:1355), call `PlasmaMss_sendCfgToDss()`. (3) Remove the stock ENET producer block (RS:853–873), which fixes D3.                                                                       | Hooks            |
 | `Radar_Program_mss/mss/mmw_cli.c`                               | In `MmwDemo_CLIInit`, call `PlasmaCli_register(&cliCfg, &cnt)` before `CLI_open`. Watch `CLI_MAX_CMD = 40`.                                                                                                                                                                                                                                                                           | CLI              |
 | `Radar_Program_mss/mss/mss_main.c`                              | Call `PlasmaMss_init()` right after `initCtrlTask()` (`mss_main.c:137`). Then the colleague's `Net_init()` goes in place of `initEnetTask` (line 139). The order is in [08](08_init_and_config.md).                                                                                                                                                                                   | Init             |
-| `Radar_Program_dss/c66x_linker.cmd` (+ MSS `r5f_linker_BU.cmd`) | Split L3 so the cores do not overlap (fixes D1, see [09](09_memory_budget.md))                                                                                                                                                                                                                                                                                                        | Memory           |
+| `Radar_Program_dss/c66x_linker.cmd` (+ MSS `r5f_linker_BU.cmd`) | Split L3 so the cores do not overlap (fixes D1, done by Vlad)                                                                                                                                                                                                                                                                                                        | Memory           |
 
 ## DSS stage: `PlasmaDsp_process`
 
 **Inputs:**
 
-- `DPIF_RadarCube` (FMT1, L3)
+- `DPIF_RadarCube` (FMT1, L3), `cmplx16ImRe_t [tx][chirp][rx][bin]`
 - `DPIF_DetMatrix` (L3)
-- `Plasma_Cfg`
-- derived parameters from `staticCfg`: `numRangeBins`, `numDopplerChirps`, `numRxAntennas`, `rangeStep`, `dopplerStep`
+- `Plasma_Cfg`, plus the geometry (flange/wall hints, steering angle,
+  optional fixed plasma bin)
+- derived parameters from `staticCfg`: `numRangeBins`, `numDopplerChirps`,
+  `numRxAntennas`, `rangeStep`, `dopplerStep`, `txAntOrder`/`rxAntOrder`, and
+  `antGeometryCfg`
 
-**Steps** (all from [05](05_measurement_algorithms.md)):
+**Steps** (revised after DIFFER; the PoC in `plasma_proc.c` already does steps 2–4):
 
-1. Coherent range profile over the gate. Output is `float` power, decimated to `uint16` dB×100 for transport.
-2. Peak, SNR and quadFit, minus `R_cal`, giving `rangeM`.
-3. Doppler peak in detMatrix row k, giving `velCoarse`.
-4. Cube taps: `nPhaseBins` × `numDopplerChirps` complex samples, Rx-combined. Then `atan2sp_v`, intra-frame unwrap, and pulse-pair `velFine`.
-5. Fill `Plasma_FrameResult` (layout in [07](07_data_handoff_contract.md) §Payload), with `subFrameIdx` and `fCenterKHz` taken from the profile.
+1. **Range profile** over the window flange − search … wall + search:
+   - the coherent `P[r] = Σ_chirps Σ_rx |X|²`;
+   - also the **steered** profile, which is `|Σ_v w_v·x_v[r]|²` per bin, with
+     `w_v = exp(−jπ·col_v·sinθ)/N` over the azimuth virtual antennas
+     (Doppler-compensated, Rx-calibrated);
+   - transport as `uint16` dB×100.
+2. **Flange and wall:** the strongest bin within ±search of each hint. The
+   flange is also the drift reference.
+3. **Plasma ROI:** the bins between flange + margin and wall − margin. The
+   margin keeps out the main lobes.
+4. **Plasma:**
+   - the level at a **fixed** bin (or the ROI max while setting up), against
+     the ROI median and against a stored plasma-off background;
+   - fixed bin and fixed beam, because taking a max over noisy bins or angles
+     biases the level upward.
+5. **Phase and velocity at the plasma bin:**
+   - cube taps: `nPhaseBins` × `numDopplerChirps`, combined with the steering
+     weights;
+   - `atan2sp_v`, intra-frame unwrap, pulse-pair `velFine`;
+   - `velCoarse` from the detMatrix Doppler row.
+6. **Fill `Plasma_FrameResult`** (layout in [07](07_data_handoff.md)) with
+   `subFrameIdx` and `fCenterKHz`. Publish it in HSRAM `ptrBuffer[2]`.
+
+CFAR/AoA can then be switched off (`objDetEnable = 0`). The PoC still needs
+them, because it takes the beam from the AoA heatmap.
 
 ## MSS stage: `PlasmaMss_onFrameResult`
 
 Runs in the **UART export task** (priority 8) after the DPM report.
 
-1. `AddrTranslateP_getLocalAddr(ptrBuffer[2])` gives the pointer to `Plasma_FrameResult`.
+1. `AddrTranslateP_getLocalAddr(ptrBuffer[2])` gives the pointer to `Plasma_FrameResult`. (PoC: `PlasmaProc_run` computes the result here from detMatrix + heatmap instead.)
 2. `PlasmaStream_acquireWrite()` returns a slot, or NULL if the ring is full. On NULL, count a drop and skip.
 3. Fill the record header: magic, version, seq, `timestampUs` from the R5F cycle counter, `frameNumber` from the result stats, `subFrameIdx`, flags.
 4. `memcpy` the payload from HSRAM into the slot. That is ≤ 8 KB, roughly tens of µs.
 5. Cross-frame processing: unwrap the frame phase against the previous value of the same subframe; accumulate displacement; apply an optional EMA on range.
 6. `PlasmaStream_commit()`. This publishes the record and notifies the consumer.
+
+## Interim architecture (proof of concept)
+
+The plasma stage runs on the MSS, on data the DSS already produces.
+Implementation and usage: [13](13_plasma_poc.md).
+
+```mermaid
+flowchart LR
+    RF[BSS: chirps] --> DSS[DSS TI chain: range FFT, Doppler, CFAR, AoA + azimuth heatmap]
+    DSS -->|detMatrix + heatmap, L3| UART[MSS export task: PlasmaProc_run]
+    UART --> BUF[single record buffer, drop + count]
+    BUF --> ETH[MSS TCP task, enetTestMode 1]
+    ETH --> PC[host: plasma_live.py]
+```
+
+| Target (above) | PoC today | Consequence |
+|---|---|---|
+| Plasma stage on the DSS, reads the radar cube | on the MSS, reads detMatrix (incoherent log2, zero Doppler) and the AoA azimuth heatmap | profile has less processing gain; no phase or velocity yet |
+| CFAR/AoA off | **must be on**: the heatmap is only built when CFAR finds ≥ 1 object (`HEAT_STALE` otherwise) | extra DSS/HWA load; check the inter-frame margin before raising the frame rate |
+| `Plasma_FrameResult` in HSRAM, results copied | MSS reads DSS L3 after the result ack (D4) | short-chirping cfgs (config 10: 1.6 ms) can overwrite detMatrix/heatmap while the MSS reads |
+| 16-slot ring | one buffer (Vlad) with drop counters | network stalls drop frames sooner |
+| Config to the DSS by ioctl | config stays on the MSS (`gPlasmaCfg`, `gPlasmaProcCfg`) | no DSS dependency |
+| `plasmaCfg` gate | `plasmaGeom` hints define the window | the gate fields are unused; one of the two goes |
+
+**Migration path:**
+1. Move the compute part of `plasma_proc.c` (window, peaks, ROI, steering,
+   scan) into `plasma_dsp.c`. Steer from the radar cube, which removes the
+   CFAR/heatmap dependency.
+2. Publish `Plasma_FrameResult` in `ptrBuffer[2]`. The MSS keeps packaging,
+   cross-frame unwrap and timestamping.
+3. Send the geometry and steering through `PLASMA_IOCTL_CFG`. Handle it before
+   the per-subframe `else` branch of the ioctl switch, because
+   `subFrameIdx = -1` would index `subFrameObj[255]`.
+4. Add the ring (`plasma_stream.c`) and the background capture, then phase and
+   velocity.

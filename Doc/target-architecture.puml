@@ -52,7 +52,7 @@ package "DSS - C66x DSP @ 360 MHz  (FreeRTOS · DPM task, prio 5)" as DSS #F4F8F
   rectangle "objectdetection.c - DPC  (local TI copy, hook edits)" as DPC #FFFAF3;line.dashed;line:D9822B {
     rectangle "**Range FFT**\n<size:11>rangeprocHWA · during chirps</size>" as RANGE $TI
     rectangle "**Doppler FFT**\n<size:11>dopplerprocHWA · inter-frame</size>" as DOPPLER $TI
-    rectangle "**PlasmaDsp_process**   <color:#2E6FD8>NEW STAGE</color>\n<size:11>range profile · gated peak + quadFit · R - R_cal</size>\n<size:11>coarse/fine velocity · IQ taps · atan2 + unwrap</size>" as PLASMADSP $OURS;line:2E6FD8;line.bold
+    rectangle "**PlasmaDsp_process**   <color:#2E6FD8>NEW STAGE</color>\n<size:11>range profile · flange/wall ROI · fixed steered beam (cube)</size>\n<size:11>plasma excess vs background · phase + velocity at plasma bin · IQ taps</size>" as PLASMADSP $OURS;line:2E6FD8;line.bold
     rectangle "**CFAR + AoA**\n<size:11>optional · objDetEnable = 0 by default</size>" as CFAR $OFF
   }
   rectangle "L3 buffers" as L3 #F4F8FF;line.dashed;line:AAAAAA;text:888888 {
@@ -77,7 +77,7 @@ package "MSS - Cortex-R5F  (FreeRTOS · higher prio number = more important)" as
   }
   rectangle "configuration" as COLCFG #F6FBF4;line.dashed;line:AAAAAA;text:888888 {
     rectangle "**mmWave control task**  [prio 10]\n<size:11>drives the BSS</size>" as CTRL $TI
-    rectangle "**CLI task**  [prio 7]\n<size:11>profileCfg · frameCfg · sensorStart/Stop</size>\n<size:11><color:#2E6FD8>+ plasma_cli.c: plasmaCfg · plasmaCal · plasmaStats</color></size>" as CLI $HOOK
+    rectangle "**CLI task**  [prio 7]\n<size:11>profileCfg · frameCfg · sensorStart/Stop</size>\n<size:11><color:#2E6FD8>+ plasma_cli.c: plasmaCfg · plasmaCalib · plasmaGeom · plasmaSteer · plasmaStats</color></size>" as CLI $HOOK
   }
 }
 

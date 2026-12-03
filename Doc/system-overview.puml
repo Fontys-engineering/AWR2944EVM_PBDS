@@ -78,7 +78,8 @@ note on link
   · frame nr, drop count
   sections
   · boundary: range, velocity, phase
-  · range profile
+  · peaks: flange, plasma, wall
+  · range profile (raw + steered)
   · raw IQ samples
 end note
 RING -down-> ETH  : next record
